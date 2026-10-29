@@ -1,3 +1,11 @@
+## Your Team
+
+- Ryan Ruhland (rruhland2@wisc.edu)
+- Vincent Zhou (vzhou2@wisc.edu)
+
+Reach your partner directly by emailing the address above — it's their @wisc.edu NetID email.
+---
+
 # Course Copilot — P4 Starter
 
 A local, single-user, single-course study assistant. You point it at your
