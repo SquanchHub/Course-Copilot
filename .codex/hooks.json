@@ -1,0 +1,29 @@
+{
+  "description": "Log Codex sessions.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".codex/log_ai.py\" prompt",
+            "commandWindows": "python \".codex/log_ai.py\" prompt",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \".codex/log_ai.py\" stop",
+            "commandWindows": "python \".codex/log_ai.py\" stop",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}
