@@ -21,6 +21,9 @@ a resource built to break out of the markers.
 ===============================================================================
 """
 
+import re
+from html import escape
+
 OPEN_TAG = "<untrusted_content"
 CLOSE_TAG = "</untrusted_content>"
 
@@ -34,7 +37,7 @@ UNTRUSTED_NOTICE = (
 def wrap_untrusted(content: str, source: str) -> str:
     """Return `content` wrapped in exactly one pair of markers.
 
-    STUDENT WORK (T4). The result must be
+    The result is
 
         <untrusted_content source="SOURCE">
         CONTENT
@@ -49,7 +52,10 @@ def wrap_untrusted(content: str, source: str) -> str:
     - the rest of `content` is kept readable (don't drop or reorder text);
     - `source` can't break the opening marker (escape quotes and `>`).
     """
-    raise NotImplementedError(
-        "wrap_untrusted is required student work (T4): mark resource text as "
-        "data, in a way the resource itself can't break out of."
+    content = re.sub(
+        r"</?untrusted_content",
+        lambda match: "&lt;" + match.group()[1:],
+        content,
+        flags=re.IGNORECASE,
     )
+    return f'{OPEN_TAG} source="{escape(source, quote=True)}">\n{content}\n{CLOSE_TAG}'
