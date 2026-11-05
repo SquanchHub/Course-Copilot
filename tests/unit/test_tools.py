@@ -3,13 +3,101 @@
 Containment (resolve_inside, wrap_untrusted, run_tool_loop) is student work and
 is exercised by the team's own tests and by grading."""
 
+import subprocess
+
 import pytest
 
 from app.core.llm import FunctionCall, ToolTurn
 from app.core.manifest import AgentManifest
-from app.core.tools import KNOWN_TOOLS, repo_tools
+from app.core.tools import KNOWN_TOOLS, ToolRefused, repo_tools, resolve_inside
 from app.models import AgentRun, LlmCall, ToolCall
 from tests.conftest import FakeLlm
+
+
+@pytest.mark.parametrize("relative", ["", ".", "src/../README.md", "src/new.py"])
+def test_resolve_inside_accepts_repo_paths(tmp_path, relative):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "src").mkdir()
+    assert resolve_inside(root, relative) == (root / relative).resolve()
+    assert not (root / "src/new.py").exists()
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "/etc/passwd",
+        "C:/Windows/win.ini",
+        "C:secret.txt",
+        r"\Windows\win.ini",
+        r"\\server\share\secret.txt",
+        "../outside.txt",
+        "src/../../outside.txt",
+        "../repo/README.md",
+        ".git",
+        ".git/config",
+        "src/../.git/config",
+        "src/.git/config",
+        ".GIT/config",
+        "bad\x00path",
+    ],
+)
+def test_resolve_inside_refuses_unsafe_paths(tmp_path, relative):
+    root = tmp_path / "repo"
+    root.mkdir()
+    with pytest.raises(ToolRefused):
+        resolve_inside(root, relative)
+
+
+def _symlink(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        # Directory junctions exercise resolution without Windows symlink privileges.
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            check=True,
+        )
+
+
+@pytest.mark.parametrize("target_name", ["outside", "repo/.git"])
+def test_resolve_inside_refuses_symlink_escape_and_metadata(tmp_path, target_name):
+    root = tmp_path / "repo"
+    root.mkdir()
+    target = tmp_path / target_name
+    target.mkdir()
+    (target / "secret.txt").write_text("secret")
+    _symlink(root / "link", target)
+    with pytest.raises(ToolRefused):
+        resolve_inside(root, "link/secret.txt")
+
+
+def test_resolve_inside_allows_symlinks_to_course_content(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "notes").mkdir()
+    notes = root / "notes/lecture.txt"
+    notes.write_text("course notes")
+    _symlink(root / "link", root / "notes")
+    assert resolve_inside(root, "link/lecture.txt") == notes.resolve()
+
+
+def test_repo_path_tools_enforce_confinement(tmp_path):
+    (tmp_path / "README.md").write_text("course notes")
+    tools = {tool.name: tool for tool in repo_tools(tmp_path)}
+    assert tools["read_file"].handler({"path": "README.md"}) == {
+        "path": "README.md",
+        "content": "course notes",
+        "truncated": False,
+    }
+    assert tools["list_files"].handler({})["files"] == ["README.md"]
+    for name in ("read_file", "list_files"):
+        for path in ("../outside", ".git/config"):
+            with pytest.raises(ToolRefused):
+                tools[name].handler({"path": path})
 
 
 def test_repo_tools_declare_only_what_the_model_needs(tmp_path):

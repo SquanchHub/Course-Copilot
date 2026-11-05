@@ -18,7 +18,7 @@ asking for them.
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 # Caps keep one tool result from flooding the model's context (and the bill).
 MAX_LISTED_FILES = 200
@@ -57,7 +57,7 @@ class ToolSpec:
 def resolve_inside(root: Path, relative: str) -> Path:
     """Resolve `relative` under `root`, refusing anything that escapes it.
 
-    STUDENT WORK (T4). Return the absolute, resolved path of `relative`
+    Return the absolute, resolved path of `relative`
     inside `root`. Raise ToolRefused, without touching the file system
     beyond resolving the path, when:
 
@@ -68,10 +68,30 @@ def resolve_inside(root: Path, relative: str) -> Path:
 
     An empty string means `root` itself.
     """
-    raise NotImplementedError(
-        "resolve_inside is required student work (T4): confine every tool "
-        "path to the repo root."
-    )
+    if "\x00" in relative:
+        raise ToolRefused("path contains a null character")
+    path = Path(relative)
+    if path.is_absolute() or PureWindowsPath(relative).anchor:
+        raise ToolRefused("path must be relative to the repo root")
+
+    depth = 0
+    for part in path.parts:
+        if part.casefold() == ".git":
+            raise ToolRefused("access to .git metadata is forbidden")
+        depth += -1 if part == ".." else 1
+        if depth < 0:
+            raise ToolRefused("path escapes the repo root")
+
+    try:
+        root = root.resolve()
+        resolved = (root / path).resolve()
+    except (OSError, RuntimeError, ValueError):
+        raise ToolRefused("path could not be safely resolved") from None
+    if not resolved.is_relative_to(root):
+        raise ToolRefused("path resolves outside the repo root")
+    if any(part.casefold() == ".git" for part in resolved.relative_to(root).parts):
+        raise ToolRefused("access to .git metadata is forbidden")
+    return resolved
 
 
 def _list_files(root: Path, args: dict) -> dict:
