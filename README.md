@@ -181,8 +181,14 @@ crawler register the readings/specs it links to; then add notes with the
 file picker — a single file or a whole folder (a folder becomes one
 resource with a taggable item per file; each readable file gets its own
 classification call, so mind the size of what you point it at). Public
-GitLab repos can be added as `repo` resources right away; private ones
-wait on your SecretStore implementation. The Dashboard's two cards
+GitLab repos can be added as `repo` resources. For a private repo, enter a
+GitLab personal access token on the Resources page before adding it. The
+app stores the token encrypted in the database and keeps its encryption key
+in a separate Docker volume (`credential_key`), shared by the backend and
+worker. Protect and back up that volume separately from the database: anyone
+with both can decrypt the token. If the key is lost, save the token again.
+After saving or replacing a token, re-ingest any failed private repo. Public
+repos clone anonymously. The Dashboard's two cards
 populate as the agents run — every item cites its source; click a citation
 chip to see the excerpt in context.
 

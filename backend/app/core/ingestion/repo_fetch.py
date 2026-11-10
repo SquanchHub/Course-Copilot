@@ -3,9 +3,7 @@
 A repo resource with no `credential_ref` is treated as public and cloned
 anonymously — that works in the starter today. A private repo (the course's
 lecture and team-project repos) carries a `credential_ref`, and that path is
-intentionally non-functional in the starter: it needs a PAT from
-`SecretStore.get`, which raises NotImplementedError until the team
-implements secure credential storage. The rest of the pipeline (walking
+authenticated using the PAT from `SecretStore`. The rest of the pipeline (walking
 files, per-file classification) is shared by both paths.
 
 SECURITY: the token never goes in the clone URL. Git saves the remote URL
@@ -60,8 +58,8 @@ def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Pat
     """Clone the repo (or pull if already cloned); returns the local path.
 
     `credential_ref=None` means a public repo — cloned anonymously, no
-    SecretStore involved. With a credential_ref, this raises
-    NotImplementedError until SecretStore is implemented.
+    SecretStore involved. A missing private-repo credential raises an
+    actionable error before git is run.
     """
     token = SecretStore(db).get(credential_ref) if credential_ref else None
     dest = local_clone_path(repo_url)

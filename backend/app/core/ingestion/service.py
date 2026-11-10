@@ -250,10 +250,7 @@ def _ingest_directory(db: Session, llm: LlmClient, resource: Resource) -> None:
 
 
 def _ingest_repo(db: Session, llm: LlmClient, resource: Resource) -> None:
-    # Public repos (no credential_ref) clone anonymously and work in the
-    # starter. Private repos need SecretStore — this raises
-    # NotImplementedError until the team implements it, and the error is
-    # surfaced on the resource in the UI.
+    # Public repositories clone anonymously; private ones use SecretStore.
     repo_path = repo_fetch.clone_or_pull(db, resource.locator, resource.credential_ref)
     evidence = repo_fetch.repo_git_evidence(repo_path)
 

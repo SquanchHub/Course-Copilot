@@ -38,7 +38,9 @@ class SecretStore:
         if not token or not token.strip():
             raise ValueError("Token cannot be empty")
         encrypted = Fernet(_key()).encrypt(token.encode("utf-8"))
-        row = self.db.scalar(select(Credential).where(Credential.credential_ref == credential_ref))
+        row = self.db.scalar(
+            select(Credential).where(Credential.credential_ref == credential_ref)
+        )
         if row is None:
             row = Credential(credential_ref=credential_ref, encrypted_value=encrypted)
             self.db.add(row)
@@ -47,10 +49,16 @@ class SecretStore:
         self.db.commit()
 
     def get(self, credential_ref: str) -> str:
-        row = self.db.scalar(select(Credential).where(Credential.credential_ref == credential_ref))
+        row = self.db.scalar(
+            select(Credential).where(Credential.credential_ref == credential_ref)
+        )
         if row is None or not row.encrypted_value:
-            raise ValueError("No GitLab token saved. Add one on the Resources page, then re-ingest the repository.")
+            raise ValueError(
+                "No GitLab token saved. Add one on the Resources page, then re-ingest the repository."
+            )
         try:
             return Fernet(_key()).decrypt(row.encrypted_value).decode("utf-8")
         except (InvalidToken, ValueError):
-            raise ValueError("Cannot decrypt the saved GitLab token. Check the credential key or save a new token on the Resources page.") from None
+            raise ValueError(
+                "Cannot decrypt the saved GitLab token. Check the credential key or save a new token on the Resources page."
+            ) from None
