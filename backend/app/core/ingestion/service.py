@@ -219,7 +219,7 @@ def _ingest_directory(db: Session, llm: LlmClient, resource: Resource) -> None:
         items.append(
             ResourceItem(
                 resource_id=resource.id,
-                path=str(path.relative_to(root)),
+                path=path.relative_to(root).as_posix(),
                 title=path.name,
                 content_text=text,
                 content_hash=extract.content_hash(text),
