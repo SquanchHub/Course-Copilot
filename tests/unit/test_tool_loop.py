@@ -180,3 +180,27 @@ def test_trace_previews_do_not_store_tool_output_or_exception_text(db):
     )
     run_tool_loop(ctx, "inspect", tools)
     assert all(secret not in row.result_preview for row in rows(db))
+
+
+def test_trace_redacts_argument_values_and_describes_safe_metadata(db, tmp_path):
+    secret = "sensitive-argument-value"
+    (tmp_path / "notes.md").write_text("course notes")
+    ctx, _ = context(
+        db,
+        [
+            turn(
+                FunctionCall("read_file", {"path": "notes.md"}),
+                FunctionCall("read_file", {"path": "../outside"}),
+                FunctionCall("unknown", {"value": secret}),
+            ),
+            turn(text="done"),
+        ],
+        ["read_file"],
+    )
+    result = run_tool_loop(ctx, "inspect", repo_tools(tmp_path))
+    trace = rows(db)
+    assert result.calls[2].args == {"value": secret}
+    assert all(secret not in str(row.args) for row in trace)
+    assert trace[0].args == {"redacted": True}
+    assert "content characters: 12" in trace[0].result_preview
+    assert "outside the repository" in trace[1].result_preview

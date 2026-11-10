@@ -147,12 +147,30 @@ def run_tool_loop(
                 "refused": "Tool refused the request.",
                 "error": "Tool failed during execution.",
             }[status]
+            if status == "ok" and isinstance(result, dict):
+                counts = []
+                for key in ("files", "commits"):
+                    if isinstance(result.get(key), list):
+                        counts.append(f"{key}: {len(result[key])}")
+                if isinstance(result.get("content"), str):
+                    counts.append(f"content characters: {len(result['content'])}")
+                if result.get("truncated") is True:
+                    counts.append("truncated")
+                if counts:
+                    preview += " " + ", ".join(counts) + "."
+            if status == "refused" and error:
+                if "escapes the repo root" in error or "outside the repo root" in error:
+                    preview = "Tool refused a path outside the repository."
+                elif ".git metadata" in error:
+                    preview = "Tool refused access to repository metadata."
             ctx.llm.db.add(
                 ToolCall(
                     agent_run_id=ctx.llm.agent_run_id,
                     step=record.step,
                     name=call.name,
-                    args=call.args,
+                    # Arbitrary model-supplied arguments can contain secrets.
+                    # Keep exact args only in the in-memory result.
+                    args={"redacted": True} if call.args else {},
                     status=status,
                     result_preview=preview,
                 )
