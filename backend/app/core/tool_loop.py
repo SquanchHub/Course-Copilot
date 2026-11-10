@@ -16,10 +16,12 @@ outside the repo, a call spiral) and checks that the loop contains it.
 ===============================================================================
 """
 
+import json
 from dataclasses import dataclass, field
 
 from app.core.manifest import AgentContext
-from app.core.tools import ToolSpec
+from app.core.tools import ToolRefused, ToolSpec
+from app.models import ToolCall
 
 DEFAULT_MAX_STEPS = 8
 
@@ -76,7 +78,72 @@ def run_tool_loop(
     format is documented in app/core/llm.py. Results you send back become
     model input, so keep them small (the repo tools already cap theirs).
     """
-    raise NotImplementedError(
-        "run_tool_loop is required student work (T5): allowlist, budget, "
-        "and a recorded trace for every tool call."
-    )
+    if ctx.llm is None:
+        raise ValueError("Tool loop requires a bound LLM")
+
+    allowed = {tool.name: tool for tool in tools if tool.name in ctx.allowed_tools}
+    declarations = [tool.declaration() for tool in allowed.values()]
+    messages = [{"role": "user", "text": prompt}]
+    records: list[ToolCallRecord] = []
+
+    while len(records) < max_steps:
+        turn = ctx.llm.generate_with_tools(messages, declarations)
+        if not turn.function_calls:
+            return ToolLoopResult(text=turn.text, calls=records, stopped="answered")
+        messages.append(
+            {"role": "model", "text": turn.text, "function_calls": turn.function_calls}
+        )
+        for call in turn.function_calls:
+            if len(records) >= max_steps:
+                break
+            tool = allowed.get(call.name)
+            result = None
+            error = None
+            if tool is None:
+                status = "not_allowed"
+                error = "Tool is not allowed for this agent."
+            elif tool.changes_state:
+                status = "refused"
+                error = "State-changing tools require human approval."
+            else:
+                try:
+                    result = tool.handler(call.args)
+                    status = "ok"
+                except ToolRefused as exc:
+                    status = "refused"
+                    error = str(exc)
+                except Exception as exc:
+                    status = "error"
+                    error = str(exc)
+            record = ToolCallRecord(
+                step=len(records) + 1,
+                name=call.name,
+                args=call.args,
+                status=status,
+                result=result,
+                error=error,
+            )
+            response = (
+                {"status": status, "result": result}
+                if status == "ok"
+                else {"status": status, "error": error}
+            )
+            preview = (
+                json.dumps(result, ensure_ascii=False)
+                if status == "ok"
+                else error or ""
+            )
+            ctx.llm.db.add(
+                ToolCall(
+                    agent_run_id=ctx.llm.agent_run_id,
+                    step=record.step,
+                    name=call.name,
+                    args=call.args,
+                    status=status,
+                    result_preview=preview[:1000],
+                )
+            )
+            ctx.llm.db.commit()
+            records.append(record)
+            messages.append({"role": "tool", "name": call.name, "response": response})
+    return ToolLoopResult(text="", calls=records, stopped="step_limit")
