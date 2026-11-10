@@ -14,6 +14,7 @@ persist, print, or log the token.
 """
 
 import base64
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -41,9 +42,11 @@ def _git_env(token: str | None) -> dict[str, str]:
         basic = base64.b64encode(f"oauth2:{token}".encode()).decode()
         env.update(
             {
-                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_COUNT": "2",
                 "GIT_CONFIG_KEY_0": "http.extraHeader",
                 "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+                "GIT_CONFIG_KEY_1": "http.followRedirects",
+                "GIT_CONFIG_VALUE_1": "false",
             }
         )
     return env
@@ -61,10 +64,55 @@ def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Pat
     SecretStore involved. A missing private-repo credential raises an
     actionable error before git is run.
     """
+    if credential_ref:
+        parsed = urlparse(repo_url)
+        allowed = {
+            host.strip().lower()
+            for host in get_settings().gitlab_allowed_hosts.split(",")
+        }
+        try:
+            valid_port = parsed.port in (None, 443)
+        except ValueError:
+            valid_port = False
+        if (
+            parsed.scheme.lower() != "https"
+            or not parsed.hostname
+            or parsed.hostname.lower() not in allowed
+            or parsed.username is not None
+            or parsed.password is not None
+            or not valid_port
+        ):
+            raise ValueError(
+                "Private repository URL must use HTTPS and an allowed GitLab host without credentials in the URL."
+            )
     token = SecretStore(db).get(credential_ref) if credential_ref else None
     dest = local_clone_path(repo_url)
     if (dest / ".git").exists():
-        command = ["git", "-C", str(dest), "pull", "--ff-only"]
+        branch = subprocess.run(
+            ["git", "-C", str(dest), "branch", "--show-current"],
+            capture_output=True,
+            text=True,
+        )
+        if branch.returncode != 0 or not branch.stdout.strip():
+            raise RuntimeError("Cannot update repository: no branch is checked out.")
+        tracking = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(dest),
+                "config",
+                "--get",
+                f"branch.{branch.stdout.strip()}.merge",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        ref = tracking.stdout.strip()
+        if tracking.returncode != 0 or not ref.startswith("refs/heads/"):
+            raise RuntimeError(
+                "Cannot update repository: the current branch has no tracked branch."
+            )
+        command = ["git", "-C", str(dest), "pull", "--ff-only", repo_url, ref]
     else:
         dest.parent.mkdir(parents=True, exist_ok=True)
         command = ["git", "clone", repo_url, str(dest)]
@@ -79,7 +127,9 @@ def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Pat
 
 
 def _slug(repo_url: str) -> str:
-    return urlparse(repo_url).path.strip("/").replace("/", "__").removesuffix(".git")
+    path = urlparse(repo_url).path.strip("/").replace("/", "__").removesuffix(".git")
+    digest = hashlib.sha256(repo_url.encode("utf-8")).hexdigest()[:16]
+    return f"{path[:120]}-{digest}"
 
 
 def walk_repo(repo_path: Path) -> list[dict]:

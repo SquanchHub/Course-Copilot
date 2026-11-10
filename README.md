@@ -188,7 +188,9 @@ in a separate Docker volume (`credential_key`), shared by the backend and
 worker. Protect and back up that volume separately from the database: anyone
 with both can decrypt the token. If the key is lost, save the token again.
 After saving or replacing a token, re-ingest any failed private repo. Public
-repos clone anonymously. The Dashboard's two cards
+repos clone anonymously. Private repo URLs must use HTTPS on
+`git.doit.wisc.edu` or `gitlab.com`; set `GITLAB_ALLOWED_HOSTS` to a
+comma-separated list to use other trusted GitLab hosts. The Dashboard's two cards
 populate as the agents run — every item cites its source; click a citation
 chip to see the excerpt in context.
 
