@@ -8,15 +8,33 @@ from app.models import Resource
 from tests.conftest import FakeLlm
 
 
-def test_secret_store_is_student_work(db):
+@pytest.fixture(autouse=True)
+def key_path(monkeypatch, tmp_path):
+    from app.config import get_settings
+
+    monkeypatch.setenv("CREDENTIAL_KEY_PATH", str(tmp_path / "key"))
+    get_settings.cache_clear()
+    yield tmp_path / "key"
+    get_settings.cache_clear()
+
+
+def test_secret_store_encrypts_and_replaces_token(db, key_path):
+    from app.models import Credential
+    from sqlalchemy import select
+
     store = SecretStore(db)
-    with pytest.raises(NotImplementedError, match="student work"):
-        store.save("gitlab-pat", "glpat-example")
-    with pytest.raises(NotImplementedError, match="student work"):
-        store.get("gitlab-pat")
+    store.save("gitlab-pat", "glpat-first-secret")
+    row = db.scalar(select(Credential))
+    assert b"glpat-first-secret" not in row.encrypted_value
+    assert b"glpat-first-secret" not in key_path.read_bytes()
+    assert SecretStore(db).get("gitlab-pat") == "glpat-first-secret"
+    store.save("gitlab-pat", "glpat-replacement")
+    assert store.get("gitlab-pat") == "glpat-replacement"
+    assert len(db.scalars(select(Credential)).all()) == 1
+    assert b"glpat-replacement" not in row.encrypted_value
 
 
-def test_private_repo_ingestion_reports_stub_error_instead_of_crashing(db):
+def test_private_repo_ingestion_reports_missing_token(db):
     resource = Resource(
         kind="repo",
         locator="https://git.doit.wisc.edu/example/team-repo.git",
@@ -25,10 +43,10 @@ def test_private_repo_ingestion_reports_stub_error_instead_of_crashing(db):
     )
     db.add(resource)
     db.commit()
-
     result = ingest_resource(db, FakeLlm({}), resource.id)
     assert result.ingest_status == "error"
-    assert "student work" in result.ingest_error
+    assert "Resources page" in result.ingest_error
+    assert "re-ingest" in result.ingest_error
 
 
 def test_public_repo_clones_anonymously_without_secret_store(db, monkeypatch, tmp_path):

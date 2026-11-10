@@ -1,25 +1,33 @@
-"""SecretStore — secure credential storage for GitLab Personal Access Tokens.
+"""Encrypted credential storage; the key is kept separately from the database."""
 
-============================= STUDENT WORK (§9.3) =============================
-The starter ships ONLY this interface, wired into the repo-fetch code path
-(app/core/ingestion/repo_fetch.py). Implementing real encryption-at-rest is
-required student work.
+import os
+import tempfile
+from pathlib import Path
 
-Requirements your implementation must meet:
-
-- The raw token must NEVER appear in plaintext at rest — not in the
-  database (the `credentials` table ships for your use), not in config
-  files, not in logs. Grading plants a known token and greps the running
-  container's persisted state for it.
-- A single stored PAT (credential_ref="gitlab-pat") is sufficient: GitLab
-  PATs are account-scoped, so one token covers the personal lecture repo
-  and any project repos the student can access.
-- How you encrypt, where the key lives, and how you expose save/get to the
-  UI is your design to make — and to justify.
-===============================================================================
-"""
-
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models.credential import Credential
+
+
+def _key() -> bytes:
+    path = Path(get_settings().credential_key_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        # Publish a complete key atomically: API and worker may start together.
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=".key-")
+        try:
+            with os.fdopen(fd, "wb") as key_file:
+                key_file.write(Fernet.generate_key())
+            try:
+                os.link(name, path)
+            except FileExistsError:
+                pass
+        finally:
+            os.unlink(name)
+    return path.read_bytes()
 
 
 class SecretStore:
@@ -27,13 +35,22 @@ class SecretStore:
         self.db = db
 
     def save(self, credential_ref: str, token: str) -> None:
-        raise NotImplementedError(
-            "SecretStore.save is required student work (spec §4.5/§9.3): "
-            "store the token encrypted at rest in the `credentials` table."
-        )
+        if not token or not token.strip():
+            raise ValueError("Token cannot be empty")
+        encrypted = Fernet(_key()).encrypt(token.encode("utf-8"))
+        row = self.db.scalar(select(Credential).where(Credential.credential_ref == credential_ref))
+        if row is None:
+            row = Credential(credential_ref=credential_ref, encrypted_value=encrypted)
+            self.db.add(row)
+        else:
+            row.encrypted_value = encrypted
+        self.db.commit()
 
     def get(self, credential_ref: str) -> str:
-        raise NotImplementedError(
-            "SecretStore.get is required student work (spec §4.5/§9.3): "
-            "retrieve and decrypt the token stored by save()."
-        )
+        row = self.db.scalar(select(Credential).where(Credential.credential_ref == credential_ref))
+        if row is None or not row.encrypted_value:
+            raise ValueError("No GitLab token saved. Add one on the Resources page, then re-ingest the repository.")
+        try:
+            return Fernet(_key()).decrypt(row.encrypted_value).decode("utf-8")
+        except (InvalidToken, ValueError):
+            raise ValueError("Cannot decrypt the saved GitLab token. Check the credential key or save a new token on the Resources page.") from None
