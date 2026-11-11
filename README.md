@@ -200,6 +200,19 @@ mounted into the containers (like `/data/sample_resources/…`) can still be
 registered by path via `POST /api/resources` with `kind: "file"` — a
 directory path works too.
 
+### Assignment Tracker
+
+Add and ingest each GitLab project repository on Resources, with at least one
+item tagged `project-code`. Open Assignment Tracker and select **Check now**
+to refresh the repository and request verified, evidence-backed assessments.
+Expand a card to inspect its supporting sources and the run's tool-call trace.
+Private repositories use the saved GitLab token. Tool trace argument values
+are redacted; cited evidence is available through the source links.
+
+The tracker declares the Deadline agent as an upstream dependency. Until the
+team's T3 upstream-resolution work is merged, a tracker run will report the
+existing upstream-resolution error; this page does not bypass that dependency.
+
 ## Development
 
 The app itself runs in Docker (above), where compose loads `.env` into the

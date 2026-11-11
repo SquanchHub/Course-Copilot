@@ -56,7 +56,9 @@ def test_agent_inspects_one_repo_and_cites_actual_tool_result(
 ):
     (tmp_path / ".git").mkdir()
     (tmp_path / "README.md").write_text("implemented parts")
-    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
+    monkeypatch.setattr(
+        agent, "refresh_resource_repo", lambda llm, resource_id: tmp_path
+    )
     final = json.dumps(
         {
             "assignments": [
@@ -85,7 +87,6 @@ def test_agent_inspects_one_repo_and_cites_actual_tool_result(
 
 
 def test_missing_repo_fails_actionably(db, tmp_path, monkeypatch):
-    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
     ctx, _ = make_context(db, [view()], [])
     db.delete(db.get(Resource, 5))
     db.commit()
@@ -101,7 +102,9 @@ def test_no_project_repositories_needs_no_model(db):
 
 def test_agent_rejects_unsupported_evidence(db, tmp_path, monkeypatch):
     (tmp_path / ".git").mkdir()
-    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
+    monkeypatch.setattr(
+        agent, "refresh_resource_repo", lambda llm, resource_id: tmp_path
+    )
     final = json.dumps(
         {
             "assignments": [
@@ -130,7 +133,9 @@ def test_run_lifecycle_verifies_and_serves_progress_and_trace(
 
     (tmp_path / ".git").mkdir()
     (tmp_path / "README.md").write_text("Project implementation underway")
-    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
+    monkeypatch.setattr(
+        agent, "refresh_resource_repo", lambda llm, resource_id: tmp_path
+    )
     resource = make_resource(
         db,
         kind="repo",
@@ -195,11 +200,11 @@ def test_multiple_repos_and_assignments_use_distinct_trace_steps(
     (tmp_path / "README.md").write_text("project work")
     calls = []
 
-    def fetch(db, locator, ref):
-        calls.append((locator, ref))
+    def fetch(llm, resource_id):
+        calls.append(resource_id)
         return tmp_path
 
-    monkeypatch.setattr(agent, "clone_or_pull", fetch)
+    monkeypatch.setattr(agent, "refresh_resource_repo", fetch)
 
     def answer(labels, step):
         return json.dumps(
@@ -238,3 +243,62 @@ def test_multiple_repos_and_assignments_use_distinct_trace_steps(
     assert len(calls) == 2
     assert output[-1]["source_refs"][0]["evidence"]["tool_calls"][0]["step"] == 2
     assert llm.calls[-1]["messages"][-1]["response"]["step"] == 2
+
+
+def test_empty_assignments_and_deadline_citations(db, tmp_path, monkeypatch):
+    (tmp_path / "README.md").write_text("progress")
+    monkeypatch.setattr(
+        agent, "refresh_resource_repo", lambda llm, resource_id: tmp_path
+    )
+    ctx, _ = make_context(db, [view()], [turn(text=json.dumps({"assignments": []}))])
+    assert agent.run(ctx) == []
+    answer = json.dumps(
+        {
+            "assignments": [
+                {
+                    "label": "P4",
+                    "detail": "Work underway",
+                    "state": "on_track",
+                    "evidence_steps": [1],
+                }
+            ]
+        }
+    )
+    ctx, _ = make_context(
+        db,
+        [view()],
+        [turn([FunctionCall("read_file", {"path": "README.md"})]), turn(text=answer)],
+    )
+    ctx.upstream["deadline_agent"] = [
+        {
+            "title": "P4",
+            "date": "2026-11-17",
+            "source_refs": [{"resource_item_id": 9, "excerpt": "P4 due Nov 17"}],
+        }
+    ]
+    refs = agent.run(ctx)[0]["source_refs"]
+    assert refs[1] == {"resource_item_id": 9, "excerpt": "P4 due Nov 17"}
+
+
+def test_refresh_uses_stored_credential_reference(db, tmp_path, monkeypatch):
+    from app.core.ingestion import repo_fetch
+
+    db.add(
+        Resource(
+            id=5,
+            kind="repo",
+            locator="https://gitlab.com/team/private.git",
+            credential_ref="gitlab-pat",
+        )
+    )
+    db.commit()
+    seen = []
+
+    def clone(session, locator, credential_ref):
+        seen.append((locator, credential_ref))
+        return tmp_path
+
+    monkeypatch.setattr(repo_fetch, "clone_or_pull", clone)
+    ctx, _ = make_context(db, [view()], [])
+    assert repo_fetch.refresh_resource_repo(ctx.llm, 5) == tmp_path
+    assert seen == [("https://gitlab.com/team/private.git", "gitlab-pat")]

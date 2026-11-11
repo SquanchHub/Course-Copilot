@@ -6,13 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.core.ingestion.repo_fetch import clone_or_pull
+from app.core.ingestion.repo_fetch import refresh_resource_repo
 from app.core.llm import parse_json_lenient
 from app.core.manifest import AgentContext, AgentManifest
 from app.core.tool_loop import run_tool_loop
 from app.core.tools import repo_tools
 from app.core.untrusted import UNTRUSTED_NOTICE, wrap_untrusted
-from app.models import Resource
 
 MANIFEST = AgentManifest(
     agent_id="repo_progress_agent",
@@ -36,7 +35,7 @@ class _Assessment(BaseModel):
 
 
 class _Assessments(BaseModel):
-    assignments: list[_Assessment] = Field(min_length=1)
+    assignments: list[_Assessment]
 
 
 def run(ctx: AgentContext) -> list[dict]:
@@ -47,12 +46,7 @@ def run(ctx: AgentContext) -> list[dict]:
     output = []
     for items in repos.values():
         item = items[0]
-        resource = ctx.llm.db.get(Resource, item.resource_id)
-        if resource is None or resource.kind != "repo":
-            raise ValueError(
-                "Project repository is no longer available. Re-ingest it on the Resources page."
-            )
-        root = clone_or_pull(ctx.llm.db, resource.locator, resource.credential_ref)
+        root = refresh_resource_repo(ctx.llm, item.resource_id)
         deadlines = json.dumps(
             ctx.upstream.get("deadline_agent", []), ensure_ascii=False
         )
@@ -65,7 +59,8 @@ tracked assignment found in this repository and relevant deadlines. Each item
 has label, detail, state (on_track, behind, or unavailable), and evidence_steps:
 an array of successful tool-call step numbers supporting that assessment.
 Use the step numbers provided in tool responses. Do not invent assignments,
-evidence, or cite failed calls.
+evidence, or cite failed calls. Return an empty assignments array if no
+tracked assignments can be identified.
 Repository: {wrap_untrusted(item.locator, source="repository")}
 Verified deadlines: {wrap_untrusted(deadlines, source="deadline agent")}
 """
@@ -99,6 +94,14 @@ Verified deadlines: {wrap_untrusted(deadlines, source="deadline agent")}
                         "result": call.result,
                     }
                 )
+            deadline_refs = [
+                ref
+                for deadline in ctx.upstream.get("deadline_agent", [])
+                for ref in deadline.get("source_refs", [])
+                if isinstance(ref, dict)
+                and ref.get("resource_item_id")
+                and (ref.get("excerpt") or ref.get("evidence"))
+            ]
             output.append(
                 {
                     "label": assessment.label,
@@ -108,7 +111,8 @@ Verified deadlines: {wrap_untrusted(deadlines, source="deadline agent")}
                         {
                             "resource_item_id": item.id,
                             "evidence": {"tool_calls": evidence},
-                        }
+                        },
+                        *deadline_refs,
                     ],
                 }
             )
