@@ -17,6 +17,33 @@ def client(db, enqueued, registry):
     app.dependency_overrides.clear()
 
 
+def test_gitlab_token_write_only_and_replace(client, db, monkeypatch, tmp_path):
+    from app.config import get_settings
+    from app.core.secret_store import SecretStore
+
+    monkeypatch.setenv("CREDENTIAL_KEY_PATH", str(tmp_path / "key"))
+    get_settings.cache_clear()
+    try:
+        assert (
+            client.put("/api/credentials/gitlab", json={"token": " "}).status_code
+            == 422
+        )
+        response = client.put("/api/credentials/gitlab", json={"token": "first-token"})
+        assert response.status_code == 204
+        assert not response.content
+        assert SecretStore(db).get("gitlab-pat") == "first-token"
+        assert (
+            client.put(
+                "/api/credentials/gitlab", json={"token": "second-token"}
+            ).status_code
+            == 204
+        )
+        assert SecretStore(db).get("gitlab-pat") == "second-token"
+        assert client.get("/api/credentials/gitlab").status_code == 405
+    finally:
+        get_settings.cache_clear()
+
+
 def test_tag_vocabulary_endpoint(client):
     assert client.get("/api/tags").json() == TAG_VOCABULARY
 

@@ -16,6 +16,8 @@ export function Resources() {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [form, setForm] = useState({ kind: "url", locator: "", title: "" });
   const [privateRepo, setPrivateRepo] = useState(true);
+  const [token, setToken] = useState("");
+  const [tokenMessage, setTokenMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
@@ -51,6 +53,17 @@ export function Resources() {
       refresh();
     } catch (e) {
       setError(String(e));
+    }
+  }
+
+  async function saveToken(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api.saveGitlabToken(token);
+      setToken("");
+      setTokenMessage("Token saved. Re-ingest any private repositories that failed.");
+    } catch {
+      setTokenMessage("Could not save the token. Please try again.");
     }
   }
 
@@ -178,12 +191,23 @@ export function Resources() {
           </label>
         )}
         {form.kind === "repo" && privateRepo && (
-          <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-            Private repos need a GitLab PAT via SecretStore — implementing
-            secure credential storage is part of the assignment. Until then,
-            private-repo ingestion reports an error (public repos work now:
-            uncheck the box).
-          </p>
+          <form onSubmit={saveToken} className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="text-xs text-slate-600 dark:text-slate-300">
+              GitLab personal access token
+              <input
+                type="password"
+                autoComplete="off"
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                className="mt-1 block min-w-64 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800 px-2 py-1.5 text-sm"
+              />
+            </label>
+            <button type="submit" className="rounded bg-blue-600 px-4 py-1.5 text-sm text-white hover:bg-blue-700">
+              Save or replace token
+            </button>
+            {tokenMessage && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{tokenMessage}</p>}
+          </form>
         )}
         {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
       </section>

@@ -16,6 +16,7 @@ services:
     volumes:
       - ./backend:/app
       - repo_clones:/data/repos
+      - credential_key:/data/credentials
       # Local-file resources must be visible inside the container. The
       # sample notes ship mounted at /data/sample_resources; add your own
       # notes directory here the same way.
@@ -48,6 +49,7 @@ services:
     volumes:
       - ./backend:/app
       - repo_clones:/data/repos
+      - credential_key:/data/credentials
       - ./sample_resources:/data/sample_resources:ro
       - uploads:/data/uploads
       # Your Google sign-in (ADC), read-only, where the SDK looks for it.
@@ -127,6 +129,7 @@ services:
 volumes:
   mysql_data:
   repo_clones:
+  credential_key:
   uploads:
 
 networks:
