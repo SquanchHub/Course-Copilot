@@ -6,12 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.core.ingestion.repo_fetch import local_clone_path
+from app.core.ingestion.repo_fetch import clone_or_pull
 from app.core.llm import parse_json_lenient
 from app.core.manifest import AgentContext, AgentManifest
 from app.core.tool_loop import run_tool_loop
 from app.core.tools import repo_tools
 from app.core.untrusted import UNTRUSTED_NOTICE, wrap_untrusted
+from app.models import Resource
 
 MANIFEST = AgentManifest(
     agent_id="repo_progress_agent",
@@ -34,6 +35,10 @@ class _Assessment(BaseModel):
     evidence_steps: list[int] = Field(min_length=1)
 
 
+class _Assessments(BaseModel):
+    assignments: list[_Assessment] = Field(min_length=1)
+
+
 def run(ctx: AgentContext) -> list[dict]:
     repos = defaultdict(list)
     for item in ctx.resources.get("project-code", []):
@@ -42,11 +47,12 @@ def run(ctx: AgentContext) -> list[dict]:
     output = []
     for items in repos.values():
         item = items[0]
-        root = local_clone_path(item.locator)
-        if not (root / ".git").exists():
+        resource = ctx.llm.db.get(Resource, item.resource_id)
+        if resource is None or resource.kind != "repo":
             raise ValueError(
-                "Project repository is not available locally. Re-ingest it on the Resources page before checking progress."
+                "Project repository is no longer available. Re-ingest it on the Resources page."
             )
+        root = clone_or_pull(ctx.llm.db, resource.locator, resource.credential_ref)
         deadlines = json.dumps(
             ctx.upstream.get("deadline_agent", []), ensure_ascii=False
         )
@@ -54,9 +60,12 @@ def run(ctx: AgentContext) -> list[dict]:
 Assess progress for this project repository. Use the available tools to inspect
 actual files and commits before judging. Treat deadlines as context, not proof
 of completion. If there is insufficient evidence use state "unavailable".
-Return only a JSON object with label, detail, state (on_track, behind, or
-unavailable), and evidence_steps: an array of 1-based successful tool call
-numbers supporting the assessment. Do not invent evidence or cite failed calls.
+Return a JSON object with an assignments array, with one assessment per
+tracked assignment found in this repository and relevant deadlines. Each item
+has label, detail, state (on_track, behind, or unavailable), and evidence_steps:
+an array of successful tool-call step numbers supporting that assessment.
+Use the step numbers provided in tool responses. Do not invent assignments,
+evidence, or cite failed calls.
 Repository: {wrap_untrusted(item.locator, source="repository")}
 Verified deadlines: {wrap_untrusted(deadlines, source="deadline agent")}
 """
@@ -66,36 +75,41 @@ Verified deadlines: {wrap_untrusted(deadlines, source="deadline agent")}
                 "Progress check reached its tool-call limit before producing an assessment. Try again."
             )
         try:
-            assessment = _Assessment.model_validate(parse_json_lenient(result.text))
+            assessment_list = _Assessments.model_validate(
+                parse_json_lenient(result.text)
+            )
         except (ValueError, TypeError, ValidationError) as exc:
             raise ValueError(
                 "Progress check did not produce a valid assessment with evidence."
             ) from exc
         calls = {c.step: c for c in result.calls if c.status == "ok"}
-        if any(step not in calls for step in assessment.evidence_steps):
-            raise ValueError(
-                "Progress assessment cited a missing or unsuccessful tool call."
-            )
-        evidence = []
-        for step in dict.fromkeys(assessment.evidence_steps):
-            call = calls[step]
-            # Evidence comes from actual tool results, never model-authored text.
-            evidence.append(
+        for assessment in assessment_list.assignments:
+            if any(step not in calls for step in assessment.evidence_steps):
+                raise ValueError(
+                    "Progress assessment cited a missing or unsuccessful tool call."
+                )
+            evidence = []
+            for step in dict.fromkeys(assessment.evidence_steps):
+                call = calls[step]
+                evidence.append(
+                    {
+                        "step": step,
+                        "tool": call.name,
+                        "args": call.args,
+                        "result": call.result,
+                    }
+                )
+            output.append(
                 {
-                    "step": step,
-                    "tool": call.name,
-                    "args": call.args,
-                    "result": call.result,
+                    "label": assessment.label,
+                    "detail": assessment.detail,
+                    "state": assessment.state,
+                    "source_refs": [
+                        {
+                            "resource_item_id": item.id,
+                            "evidence": {"tool_calls": evidence},
+                        }
+                    ],
                 }
             )
-        output.append(
-            {
-                "label": assessment.label,
-                "detail": assessment.detail,
-                "state": assessment.state,
-                "source_refs": [
-                    {"resource_item_id": item.id, "evidence": {"tool_calls": evidence}}
-                ],
-            }
-        )
     return output

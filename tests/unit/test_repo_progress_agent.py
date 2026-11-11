@@ -7,7 +7,7 @@ import pytest
 from app.agents import repo_progress_agent as agent
 from app.core.llm import BoundLlm, FunctionCall, ToolTurn
 from app.core.manifest import AgentContext, ResourceItemView
-from app.models import AgentRun
+from app.models import AgentRun, Resource
 from tests.conftest import FakeLlm
 
 
@@ -36,6 +36,9 @@ def turn(calls=None, text=""):
 
 
 def make_context(db, items, turns):
+    for item in items:
+        if item.kind == "repo" and db.get(Resource, item.resource_id) is None:
+            db.add(Resource(id=item.resource_id, kind="repo", locator=item.locator))
     run = AgentRun(agent_id=agent.MANIFEST.agent_id, status="running")
     db.add(run)
     db.commit()
@@ -53,13 +56,17 @@ def test_agent_inspects_one_repo_and_cites_actual_tool_result(
 ):
     (tmp_path / ".git").mkdir()
     (tmp_path / "README.md").write_text("implemented parts")
-    monkeypatch.setattr(agent, "local_clone_path", lambda _: tmp_path)
+    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
     final = json.dumps(
         {
-            "label": "P4",
-            "detail": "The README lists implemented parts.",
-            "state": "on_track",
-            "evidence_steps": [1],
+            "assignments": [
+                {
+                    "label": "P4",
+                    "detail": "The README lists implemented parts.",
+                    "state": "on_track",
+                    "evidence_steps": [1],
+                }
+            ]
         }
     )
     ctx, llm = make_context(
@@ -78,8 +85,10 @@ def test_agent_inspects_one_repo_and_cites_actual_tool_result(
 
 
 def test_missing_repo_fails_actionably(db, tmp_path, monkeypatch):
-    monkeypatch.setattr(agent, "local_clone_path", lambda _: tmp_path)
+    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
     ctx, _ = make_context(db, [view()], [])
+    db.delete(db.get(Resource, 5))
+    db.commit()
     with pytest.raises(ValueError, match="Re-ingest"):
         agent.run(ctx)
 
@@ -92,15 +101,140 @@ def test_no_project_repositories_needs_no_model(db):
 
 def test_agent_rejects_unsupported_evidence(db, tmp_path, monkeypatch):
     (tmp_path / ".git").mkdir()
-    monkeypatch.setattr(agent, "local_clone_path", lambda _: tmp_path)
+    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
     final = json.dumps(
         {
-            "label": "P4",
-            "detail": "complete",
-            "state": "on_track",
-            "evidence_steps": [1],
+            "assignments": [
+                {
+                    "label": "P4",
+                    "detail": "complete",
+                    "state": "on_track",
+                    "evidence_steps": [1],
+                }
+            ]
         }
     )
     ctx, _ = make_context(db, [view()], [turn(text=final)])
     with pytest.raises(ValueError, match="missing or unsuccessful"):
         agent.run(ctx)
+
+
+def test_run_lifecycle_verifies_and_serves_progress_and_trace(
+    db, tmp_path, monkeypatch, registry, enqueued
+):
+    from fastapi.testclient import TestClient
+    from app.core import orchestrator
+    from app.database import get_db
+    from app.main import app
+    from tests.conftest import make_resource
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "README.md").write_text("Project implementation underway")
+    monkeypatch.setattr(agent, "clone_or_pull", lambda db, locator, ref: tmp_path)
+    resource = make_resource(
+        db,
+        kind="repo",
+        locator="https://gitlab.com/team/project.git",
+        items=[
+            {
+                "path": "README.md",
+                "content": "Project implementation underway",
+                "tags": ["project-code"],
+            }
+        ],
+    )
+    # T3 upstream resolution is a separate team milestone; exercise the
+    # integration contract with a verified deadline supplied by that harness.
+    monkeypatch.setattr(
+        orchestrator,
+        "resolve_upstream_outputs",
+        lambda db, manifest: (
+            {"deadline_agent": [{"title": "Project", "date": "2026-11-17"}]},
+            {"deadline_agent": 1},
+        ),
+    )
+    answer = json.dumps(
+        {
+            "assignments": [
+                {
+                    "label": "Project",
+                    "detail": "Implementation is underway.",
+                    "state": "on_track",
+                    "evidence_steps": [1],
+                }
+            ]
+        }
+    )
+    llm = FakeLlm(
+        {"_JudgeResponse": {"supported": True, "reason": "supported"}},
+        tool_turns=[
+            turn([FunctionCall("read_file", {"path": "README.md"})]),
+            turn(text=answer),
+        ],
+    )
+    run = orchestrator.request_run(db, agent.MANIFEST.agent_id, "on_demand", force=True)
+    orchestrator.execute_run(db, llm, run.id)
+    assert run.status == "succeeded"
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            result = client.get(f"/api/agents/{agent.MANIFEST.agent_id}/output").json()
+            trace = client.get(f"/api/runs/{run.id}/tool-calls").json()
+        assert (
+            result["items"][0]["payload"]["source_refs"][0]["resource_item_id"]
+            == resource.items[0].id
+        )
+        assert trace[0]["name"] == "read_file" and trace[0]["status"] == "ok"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_multiple_repos_and_assignments_use_distinct_trace_steps(
+    db, tmp_path, monkeypatch
+):
+    (tmp_path / "README.md").write_text("project work")
+    calls = []
+
+    def fetch(db, locator, ref):
+        calls.append((locator, ref))
+        return tmp_path
+
+    monkeypatch.setattr(agent, "clone_or_pull", fetch)
+
+    def answer(labels, step):
+        return json.dumps(
+            {
+                "assignments": [
+                    {
+                        "label": label,
+                        "detail": "work found",
+                        "state": "on_track",
+                        "evidence_steps": [step],
+                    }
+                    for label in labels
+                ]
+            }
+        )
+
+    ctx, llm = make_context(
+        db,
+        [
+            view(),
+            view(item_id=2, resource_id=6, locator="https://gitlab.com/x/other.git"),
+        ],
+        [
+            turn([FunctionCall("read_file", {"path": "README.md"})]),
+            turn(text=answer(["Assignment 1", "Assignment 2"], 1)),
+            turn([FunctionCall("read_file", {"path": "README.md"})]),
+            turn(text=answer(["Assignment 3"], 2)),
+        ],
+    )
+    output = agent.run(ctx)
+    assert [item["label"] for item in output] == [
+        "Assignment 1",
+        "Assignment 2",
+        "Assignment 3",
+    ]
+    assert len(calls) == 2
+    assert output[-1]["source_refs"][0]["evidence"]["tool_calls"][0]["step"] == 2
+    assert llm.calls[-1]["messages"][-1]["response"]["step"] == 2

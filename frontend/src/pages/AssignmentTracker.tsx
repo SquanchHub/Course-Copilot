@@ -9,6 +9,7 @@ export function AssignmentTracker() {
   const [outputRun, setOutputRun] = useState<AgentRun | null>(null);
   const [items, setItems] = useState<OutputItem[]>([]);
   const [trace, setTrace] = useState<ToolCall[]>([]);
+  const [outputTrace, setOutputTrace] = useState<ToolCall[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -18,6 +19,8 @@ export function AssignmentTracker() {
       const info = agents.find((entry) => entry.manifest.agent_id === agentId) ?? null;
       const runId = info?.latest_run?.id;
       const calls = runId ? await api.toolCalls(runId) : [];
+      const outputCalls = output.run?.id === runId ? calls : output.run ? await api.toolCalls(output.run.id) : [];
+      setOutputTrace(outputCalls);
       setAgent(info);
       setOutputRun(output.run);
       setItems(output.items);
@@ -71,11 +74,11 @@ export function AssignmentTracker() {
           <summary className="cursor-pointer font-semibold">{String(item.payload.label ?? "Assignment")} <span className="ml-2 text-xs font-normal text-slate-500">{String(item.payload.state ?? "")}</span></summary>
           <p className="mt-3 whitespace-pre-wrap text-sm">{String(item.payload.detail ?? "")}</p>
           <SourceRefs refs={item.payload.source_refs as SourceRef[]} />
-          <h3 className="mt-4 text-sm font-semibold">Tool-call trace {showingPrevious ? "(latest check)" : ""}</h3>
-          {trace.length ? <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">{trace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol> : <p className="mt-2 text-xs text-slate-500">No tool calls recorded for this check.</p>}
+          <h3 className="mt-4 text-sm font-semibold">Tool-call trace for these results</h3>
+          {outputTrace.length ? <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">{outputTrace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol> : <p className="mt-2 text-xs text-slate-500">No tool calls recorded for this check.</p>}
         </details>
       ))}
-      {items.length === 0 && trace.length > 0 && <details className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"><summary className="cursor-pointer font-semibold">Latest tool-call trace</summary><ol className="mt-2 space-y-1 text-xs">{trace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol></details>}
+      {(items.length === 0 || showingPrevious) && trace.length > 0 && <details className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"><summary className="cursor-pointer font-semibold">Latest tool-call trace</summary><ol className="mt-2 space-y-1 text-xs">{trace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol></details>}
     </div>
   );
 }
