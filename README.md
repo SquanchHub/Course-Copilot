@@ -41,7 +41,7 @@ Search the backend for `STUDENT WORK`. Highlights: upstream dependency
 resolution (topological ordering, cycle rejection, staleness propagation),
 `SecretStore` (encrypted PAT storage — *private* repo resources error until
 it exists; public repos clone anonymously and work today), path
-confinement and untrusted-content marking, the tool loop, the Quiz and Repo
+confinement and untrusted-content marking, the Quiz and Repo
 Progress agents and their pages, the MCP server, and your own
 student-designed agent + UI. See `docs/harness.md`.
 

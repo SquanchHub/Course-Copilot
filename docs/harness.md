@@ -147,10 +147,12 @@ def run(ctx: AgentContext) -> list[dict]:
   model turn and returns its `function_calls` (empty when the model
   answers). It is cost-logged like every other call. The message format
   is documented there; no SDK types reach harness code.
-- `app/core/tool_loop.py` — `run_tool_loop` (student work). Its docstring
-  is the contract: allowlist from `ctx.allowed_tools`, refusals and errors
-  returned to the model, a step budget, and a `ToolCall` row per requested
-  call.
+- `app/core/tool_loop.py` ? `run_tool_loop` enforces the manifest allowlist,
+  returns refusals and errors to the model, caps calls, and commits each trace
+  row as it happens. Model-facing tool output is marked as untrusted JSON.
+  Persisted arguments are redacted and previews use safe metadata and refusal
+  categories, because tool calls and results can contain secrets. State-changing
+  tools are refused until an approval mechanism exists.
 - `GET /api/runs/{run_id}/tool-calls` — the trace, refused calls included.
 
 Design for a compromised model. A crawled page or a repo file can talk the
