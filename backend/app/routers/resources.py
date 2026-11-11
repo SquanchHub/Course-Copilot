@@ -5,11 +5,13 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import TAG_VOCABULARY, get_settings
 from app.core.orchestrator import resource_change_event
+from app.core.secret_store import SecretStore
 from app.models import Resource, ResourceItem, ResourceItemTag
 from app.schemas.api import (
     BulkTagsUpdate,
@@ -38,6 +40,18 @@ def _resource_out(resource: Resource) -> ResourceOut:
         for item in resource.items
     ]
     return out
+
+
+class GitLabTokenInput(BaseModel):
+    token: SecretStr
+
+
+@router.put("/credentials/gitlab", status_code=204)
+def save_gitlab_token(body: GitLabTokenInput, db: Session = Depends(get_db)) -> None:
+    token = body.token.get_secret_value()
+    if not token.strip():
+        raise HTTPException(422, "Enter a GitLab personal access token")
+    SecretStore(db).save("gitlab-pat", token)
 
 
 @router.get("/tags")

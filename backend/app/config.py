@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     llm_model_generation: str = ""
     llm_model_verification: str = ""
 
+    credential_key_path: str = "/data/credentials/fernet.key"
+    gitlab_allowed_hosts: str = "git.doit.wisc.edu,gitlab.com"
     repo_clone_dir: str = "/data/repos"
     # Where files picked in the browser land (a shared backend/worker volume).
     upload_dir: str = "/data/uploads"

@@ -121,6 +121,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  saveGitlabToken: (token: string) =>
+    request<void>("/api/credentials/gitlab", { method: "PUT", body: JSON.stringify({ token }) }),
   tags: () => request<string[]>("/api/tags"),
   resources: () => request<Resource[]>("/api/resources"),
   createResource: (body: {

@@ -8,15 +8,33 @@ from app.models import Resource
 from tests.conftest import FakeLlm
 
 
-def test_secret_store_is_student_work(db):
+@pytest.fixture(autouse=True)
+def key_path(monkeypatch, tmp_path):
+    from app.config import get_settings
+
+    monkeypatch.setenv("CREDENTIAL_KEY_PATH", str(tmp_path / "key"))
+    get_settings.cache_clear()
+    yield tmp_path / "key"
+    get_settings.cache_clear()
+
+
+def test_secret_store_encrypts_and_replaces_token(db, key_path):
+    from app.models import Credential
+    from sqlalchemy import select
+
     store = SecretStore(db)
-    with pytest.raises(NotImplementedError, match="student work"):
-        store.save("gitlab-pat", "glpat-example")
-    with pytest.raises(NotImplementedError, match="student work"):
-        store.get("gitlab-pat")
+    store.save("gitlab-pat", "glpat-first-secret")
+    row = db.scalar(select(Credential))
+    assert b"glpat-first-secret" not in row.encrypted_value
+    assert b"glpat-first-secret" not in key_path.read_bytes()
+    assert SecretStore(db).get("gitlab-pat") == "glpat-first-secret"
+    store.save("gitlab-pat", "glpat-replacement")
+    assert store.get("gitlab-pat") == "glpat-replacement"
+    assert len(db.scalars(select(Credential)).all()) == 1
+    assert b"glpat-replacement" not in row.encrypted_value
 
 
-def test_private_repo_ingestion_reports_stub_error_instead_of_crashing(db):
+def test_private_repo_ingestion_reports_missing_token(db):
     resource = Resource(
         kind="repo",
         locator="https://git.doit.wisc.edu/example/team-repo.git",
@@ -25,10 +43,10 @@ def test_private_repo_ingestion_reports_stub_error_instead_of_crashing(db):
     )
     db.add(resource)
     db.commit()
-
     result = ingest_resource(db, FakeLlm({}), resource.id)
     assert result.ingest_status == "error"
-    assert "student work" in result.ingest_error
+    assert "Resources page" in result.ingest_error
+    assert "re-ingest" in result.ingest_error
 
 
 def test_public_repo_clones_anonymously_without_secret_store(db, monkeypatch, tmp_path):
@@ -92,6 +110,7 @@ def test_private_clone_never_puts_the_token_in_the_url_or_argv(
 
     monkeypatch.setattr(repo_fetch.subprocess, "run", fake_run)
     monkeypatch.setattr(repo_fetch, "SecretStore", StubStore)
+    monkeypatch.setenv("GITLAB_ALLOWED_HOSTS", "git.example.edu")
     monkeypatch.setenv("REPO_CLONE_DIR", str(tmp_path))
     from app.config import get_settings
 
@@ -105,5 +124,94 @@ def test_private_clone_never_puts_the_token_in_the_url_or_argv(
         assert cmd[2] == "https://git.example.edu/team/private.git"
         assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
         assert env["GIT_CONFIG_VALUE_0"].startswith("Authorization: Basic ")
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://git.doit.wisc.edu/team/repo.git",
+        "https://evil.example/team/repo.git",
+        "https://user@git.doit.wisc.edu/team/repo.git",
+        "https://git.doit.wisc.edu:8443/team/repo.git",
+    ],
+)
+def test_private_repo_rejects_unsafe_destinations(db, url):
+    from app.core.ingestion.repo_fetch import clone_or_pull
+
+    with pytest.raises(ValueError, match="HTTPS and an allowed GitLab host"):
+        clone_or_pull(db, url, "gitlab-pat")
+
+
+def test_same_path_on_different_hosts_uses_different_clones():
+    from app.core.ingestion.repo_fetch import local_clone_path
+
+    assert local_clone_path("https://gitlab.com/team/repo.git") != local_clone_path(
+        "https://git.doit.wisc.edu/team/repo.git"
+    )
+
+
+def test_existing_private_clone_pulls_explicit_validated_url(db, monkeypatch, tmp_path):
+    from app.core.ingestion import repo_fetch
+    from app.config import get_settings
+
+    monkeypatch.setenv("REPO_CLONE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    try:
+        url = "https://git.doit.wisc.edu/team/repo.git"
+        (repo_fetch.local_clone_path(url) / ".git").mkdir(parents=True)
+        SecretStore(db).save("gitlab-pat", "example-token")
+        calls = []
+
+        class Result:
+            returncode = 0
+            stdout = ""
+
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            result = Result()
+            if "--show-current" in command:
+                result.stdout = "main\n"
+            if "--get" in command:
+                result.stdout = "refs/heads/main\n"
+            return result
+
+        monkeypatch.setattr(repo_fetch.subprocess, "run", run)
+        repo_fetch.clone_or_pull(db, url, "gitlab-pat")
+        assert calls[-1][0][-2:] == [url, "refs/heads/main"]
+        assert calls[-1][1]["env"]["GIT_CONFIG_VALUE_1"] == "false"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_real_clone_pull_keeps_tracked_branch(db, monkeypatch, tmp_path):
+    import subprocess
+    from app.config import get_settings
+    from app.core.ingestion.repo_fetch import clone_or_pull
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *map(str, args)], check=True, capture_output=True, text=True
+        )
+
+    source = tmp_path / "source"
+    git("init", "-b", "main", source)
+    git("-C", source, "config", "user.email", "test@example.invalid")
+    git("-C", source, "config", "user.name", "Test")
+    (source / "notes.txt").write_text("first")
+    git("-C", source, "add", "notes.txt")
+    git("-C", source, "commit", "-m", "initial")
+    monkeypatch.setenv("REPO_CLONE_DIR", str(tmp_path / "clones"))
+    get_settings.cache_clear()
+    try:
+        clone = clone_or_pull(db, str(source), None)
+        (source / "notes.txt").write_text("updated main")
+        git("-C", source, "commit", "-am", "update main")
+        git("-C", source, "checkout", "-b", "other")
+        (source / "notes.txt").write_text("other branch")
+        git("-C", source, "commit", "-am", "other branch")
+        clone_or_pull(db, str(source), None)
+        assert (clone / "notes.txt").read_text() == "updated main"
     finally:
         get_settings.cache_clear()
