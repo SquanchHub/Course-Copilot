@@ -44,8 +44,9 @@ What `ctx` provides:
 - `ctx.resources` — `{tag: [ResourceItemView, …]}` for each required tag,
   resolved against **current** tag state (user edits included). Missing
   tags resolve to `[]`; degrade gracefully, never crash.
-- `ctx.upstream` — `{agent_id: [verified payload dicts]}` for available
-  upstream agents (empty until you implement upstream resolution — see §4).
+- `ctx.upstream` — `{agent_id: [verified payload dicts]}` for each declared
+  upstream agent. Missing or stale upstreams run first, in topological
+  order; a declared upstream that isn't installed maps to `[]` (see §4).
 - `ctx.request` — the on-demand request payload (e.g. the quiz free-text).
 - `ctx.llm.generate(prompt, response_schema=…)` — the only LLM access an
   agent gets; every call is token/cost-logged against the run automatically.
@@ -79,7 +80,14 @@ mystery agents use them.
 - **Triggers.** `on_resource_change` fires from resource add/edit/re-tag
   events via deterministic tag matching (no LLM — it must stay cheap).
   `on_demand` fires from the API (`POST /api/agents/{id}/runs`).
-  `on_upstream_update` is student work (§4).
+  `on_upstream_update` fires (non-forced) when an upstream it declares
+  produces new output; the update then flows down a chain one job per level.
+- **Upstreams.** `execute_run` resolves upstreams before the agent runs:
+  every transitive upstream is checked in topological order and any that is
+  missing or stale runs inline in the same job (without re-triggering the
+  waiting dependent). A cycle is rejected with `DependencyCycleError`
+  (`a -> b -> a`) before anything is queued; a failed upstream fails the
+  downstream run with an error naming it, rather than feeding it old data.
 - **Caching (§13's required cost optimization).** For a `cacheable` agent,
   `request_run` fingerprints the currently-resolved inputs (item ids +
   content hashes + request payload); a match with the last verified run is
