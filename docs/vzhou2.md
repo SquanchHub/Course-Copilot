@@ -112,9 +112,23 @@ Cheap deterministic checks catch the common failures (a paraphrased "quote", a c
   - So if I changed a note's `lecture_number`, the next request was a cache hit and served questions scoped by the *old* lecture numbers. Those were citations that were no longer grounded in the lecture the student asked about.
   - Adding metadata to the fingerprint fixed it, and a test now edits a lecture number and expects a fresh run.
 
-**A concrete wrong or ungrounded LLM output.**
+**A concrete wrong or ungrounded LLM output.** On 11-14 I switched Docker from the mock to real Gemini (`gemini-3.5-flash-lite`, Vertex AI) and ran two decks and two quizzes on our sample notes. They cost about $0.003 each in `llm_calls`.
 
-> **TODO (Vincent):** I haven't yet seen a real Gemini output fail grounding, because everything above ran against the mock. Before submitting, run one Flashcards or Quiz request against real Gemini (unset `LLM_BASE_URL`) and record here what the model got wrong, for example a paraphrased "excerpt" that `_problem` rejected or a card the judge dropped, and how I saw it (the run's `verification_summary`, the dropped item's `verifier_note`, or the "X of Y" notice).
+- **Caught: quiz run 13, "Quiz me on lecture 5 with 4 multiple choice questions".**
+  - Gemini wrote four questions. One was *"Which sorting algorithm is the primary topic of lecture 5?"* (answer: Merge sort), citing "Merge sort splits the list in half and merges the sorted halves."
+  - The excerpt is real and verbatim, so `_problem` let it through. But the question asserts something the notes never say: that merge sort is the lecture's *primary* topic.
+  - The judge rejected it twice, with the reason "The cited evidence explains how merge sort works but does not establish that it is the primary topic of lecture 5."
+  - The item was stored as `dropped`, the run's `verification_summary` recorded `items_dropped: 1` with that note, and the page reported 3 of 4 questions verified.
+  - I found it by reading the run's verification summary and the dropped item's `verifier_note`. This is exactly the kind of error a verbatim check can't see: the quote is real, but the claim built on it goes beyond it.
+- **Missed: quiz run 14, "Quiz me on everything so far, 5 questions".**
+  - All 5 questions were verified, including *"Which lecture notes mention that the call stack grows by one frame per recursive call?"* (answer: Lecture 1 notes).
+  - The cited excerpt doesn't say which lecture it's from. The only link is the file title `l1.md`, which the verifier puts in the evidence header. The judge accepted that.
+  - The answer happens to be right, but it's grounded in a file name, not in what the excerpt says. A note filed under the wrong name would produce a confidently wrong "verified" question. I found it by reading every verified item of the run myself, not from any counter.
+- **Not a grounding failure, but wrong for a student: flashcard run 11, lecture 1, 6 cards.**
+  - Lecture 1's notes are two sentences, and the agent asked for 8 cards (6 plus the over-ask).
+  - Gemini filled the request with reworded copies: "Call stack growth", "How does the call stack grow during recursive calls?" and "What happens to the call stack per recursive call?" have the same answer.
+  - Every one is verbatim and supported, so nothing was dropped, and our duplicate check compares fronts, so it didn't catch them.
+  - The fix I'd make: dedupe on the excerpt plus a normalized back, and ask for fewer cards when the lecture's material is short.
 
 ## AI Tools Used
 
@@ -142,7 +156,7 @@ Cheap deterministic checks catch the common failures (a paraphrased "quote", a c
 - **It assumed APIs that don't exist.** The first `/api/flashcards/lectures` read `required_resource_tags` from the registry entry instead of its manifest. That raised an `AttributeError`, which the integration tests caught. It also looked for migrations in `backend/alembic/versions`, but they live in `backend/app/migrations/versions`.
 - **It quietly skipped parts of my workflow.** When I asked "are you following all instructions and rules?" (`15-53-24`), it admitted it had skipped writing a `SPEC.md` and the fresh-subagent goldfish test that my own workflow asks for. I then checked (`15-54-57`) that the course rubric doesn't require either.
 - **"Tests pass" isn't "it works".** After T6 it reported the page type-checked but hadn't been opened in a browser. I had to ask for a Docker test. On the Flashcards page, its own browser test found that the 1–4 grading keys still work while the source popup is open. That's a known gap it disclosed rather than fixed.
-- **The mock limits what it could prove.** Every check it ran used `FakeLlm` or the mock. It could prove the plumbing works, but not how real Gemini behaves on our prompts.
+- **The mock limits what it could prove.** Every check during development used `FakeLlm` or the mock. That proved the plumbing works, but not how real Gemini behaves on our prompts. Only when I asked for a real Gemini run near the end did the dropped "primary topic" question and the duplicate flashcards show up (see Grounding and Verification).
 - **I leaned on it heavily.** I did T3 through T8 in one long session. For the TA review, the risk is that I need to be able to explain code I didn't type. I went back over the orchestrator, verifier and both agents to write this document.
 
 ## Trust Boundaries
@@ -185,7 +199,7 @@ Cheap deterministic checks catch the common failures (a paraphrased "quote", a c
 - **A cache key has to include everything that changes the output.** The metadata bug showed that a fingerprint over content alone serves stale, wrongly scoped output after a harmless-looking edit. When I add an input (upstream run ids, request payload, metadata), it goes into the fingerprint, with a test that changes only that input.
 - **Tool loops need hard limits outside the model.** These are the allowlist from the manifest, path confinement and a step budget. The model's "I'll only read src/" is not a control.
 - **Credentials stay out of prompts and the repo.** Encrypted at rest, the key in a separate file, the Google sign-in in my home folder, and `.env` git-ignored.
-- **Mocks prove plumbing, not behaviour.** `FakeLlm` and the mock service made 209 tests deterministic and let me test the UI with no Google sign-in. But they say nothing about how real Gemini handles our prompts. That's the gap I still have to close in the grounding section.
+- **Mocks prove plumbing, not behaviour.** `FakeLlm` and the mock service made 209 tests deterministic and let me test the UI with no Google sign-in. But they say nothing about how real Gemini handles our prompts. Four real runs found two problems that hundreds of mocked test runs couldn't: a claim stretched past its quote, and duplicate cards. Run the real model early, even when it costs a little.
 - **Working with an AI coding assistant.**
   - Put rules where it reads them (`CLAUDE.md`).
   - Ask it directly whether it followed them.
