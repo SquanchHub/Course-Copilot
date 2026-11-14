@@ -107,6 +107,53 @@ export interface ResourceItemFull {
   content: string;
 }
 
+export interface QuizQuestion {
+  output_item_id: number;
+  question: string;
+  choices: string[];
+  topic: string;
+}
+
+export interface QuizRun {
+  run: AgentRun;
+  output_run_id: number | null;
+  scope: string | null;
+  requested_count: number | null;
+  verified_count: number;
+  questions: QuizQuestion[];
+}
+
+export interface QuizAttemptQuestion {
+  id: number;
+  question: string;
+  choices: string[];
+  correct_index: number;
+  student_answer_index: number | null;
+  is_correct: boolean;
+  topic: string;
+  source_refs: SourceRef[];
+}
+
+export interface QuizAttempt {
+  id: number;
+  raw_request: string;
+  resolved_scope: { scope?: string; requested_count?: number; verified_count?: number } | null;
+  agent_run_id: number | null;
+  score: number | null;
+  total: number;
+  created_at: string;
+  completed_at: string | null;
+  questions: QuizAttemptQuestion[];
+}
+
+export interface QuizAttemptSummary {
+  id: number;
+  raw_request: string;
+  score: number | null;
+  total: number;
+  created_at: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -171,4 +218,14 @@ export const api = {
       body: JSON.stringify({ payload: payload ?? null, force }),
     }),
   costs: () => request<CostSummary>("/api/costs/summary"),
+  startQuiz: (text: string, force = false) =>
+    request<AgentRun>("/api/quiz/runs", { method: "POST", body: JSON.stringify({ text, force }) }),
+  quiz: (runId: number) => request<QuizRun>(`/api/quiz/runs/${runId}`),
+  submitQuizAttempt: (runId: number, answers: Record<number, number | null>) =>
+    request<QuizAttempt>("/api/quiz/attempts", {
+      method: "POST",
+      body: JSON.stringify({ run_id: runId, answers }),
+    }),
+  quizAttempts: () => request<QuizAttemptSummary[]>("/api/quiz/attempts"),
+  quizAttempt: (id: number) => request<QuizAttempt>(`/api/quiz/attempts/${id}`),
 };

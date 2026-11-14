@@ -2,6 +2,7 @@ import { Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { Dashboard } from "./pages/Dashboard";
+import { Quiz } from "./pages/Quiz";
 import { Resources } from "./pages/Resources";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -49,6 +50,9 @@ export default function App() {
           <NavLink to="/resources" className={navClass}>
             Resources
           </NavLink>
+          <NavLink to="/quiz" className={navClass}>
+            Quiz
+          </NavLink>
           {/* Student-built pages (Quiz, Assignment Tracker, your own
               agent's surface) register their routes here. */}
           <span className="ml-auto">
@@ -60,6 +64,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/resources" element={<Resources />} />
+          <Route path="/quiz" element={<Quiz />} />
         </Routes>
       </main>
     </div>
