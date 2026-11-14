@@ -90,7 +90,8 @@ mystery agents use them.
   downstream run with an error naming it, rather than feeding it old data.
 - **Caching (§13's required cost optimization).** For a `cacheable` agent,
   `request_run` fingerprints the currently-resolved inputs (item ids +
-  content hashes + request payload); a match with the last verified run is
+  content hashes + item metadata + upstream run ids + request payload), so
+  a user's metadata edit (e.g. a lecture number) invalidates it; a match with the last verified run is
   recorded as a `from_cache` AgentRun and costs zero LLM calls. The
   Dashboard cost panel reports "N of M requested runs served from cache".
 - **Verification.** Every output item passes the generic grounding check in
