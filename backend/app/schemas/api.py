@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ResourceCreate(BaseModel):
@@ -148,3 +148,68 @@ class CostSummary(BaseModel):
     by_agent: list[CostByAgent]
     runs_requested: int
     runs_from_cache: int
+
+
+# ── Quiz (T6) ────────────────────────────────────────────────────────────────
+
+
+class QuizRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    # A fresh set of questions even if the same request was asked before.
+    force: bool = False
+
+
+class QuizQuestionOut(BaseModel):
+    """A question as presented for answering: no answer, no citation yet."""
+
+    output_item_id: int
+    question: str
+    choices: list[str]
+    topic: str
+
+
+class QuizRunOut(BaseModel):
+    run: AgentRunOut
+    # The run holding the questions (differs from run.id on a cache hit).
+    output_run_id: int | None
+    scope: str | None
+    requested_count: int | None
+    verified_count: int
+    questions: list[QuizQuestionOut]
+
+
+class QuizAttemptCreate(BaseModel):
+    run_id: int
+    # output_item_id -> chosen choice index (null/absent = unanswered)
+    answers: dict[int, int | None]
+
+
+class QuizAttemptQuestionOut(BaseModel):
+    id: int
+    question: str
+    choices: list[str]
+    correct_index: int
+    student_answer_index: int | None
+    is_correct: bool
+    topic: str
+    source_refs: list[dict]
+
+
+class QuizAttemptOut(BaseModel):
+    id: int
+    raw_request: str
+    resolved_scope: dict | None
+    agent_run_id: int | None
+    score: int | None
+    total: int
+    created_at: datetime
+    completed_at: datetime | None
+    questions: list[QuizAttemptQuestionOut]
+
+
+class QuizAttemptSummary(BaseModel):
+    id: int
+    raw_request: str
+    score: int | None
+    total: int
+    created_at: datetime
