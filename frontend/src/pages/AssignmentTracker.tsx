@@ -60,11 +60,11 @@ export function AssignmentTracker() {
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Check progress using your project repositories and course deadlines.</p>
         </div>
         <button onClick={checkNow} disabled={running} className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50">
-          {running ? "Checking?" : "Check now"}
+          {running ? "Checking..." : "Check now"}
         </button>
       </div>
       {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {latest && <p className="text-sm text-slate-500 dark:text-slate-400">Latest check: {latest.status}{agent?.stale ? " ? results may be out of date" : ""}</p>}
+      {latest && <p className="text-sm text-slate-500 dark:text-slate-400">Latest check: {latest.status}{agent?.stale ? ": results may be out of date" : ""}</p>}
       {latest?.status === "failed" && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">Check failed: {latest.error}</p>}
       {showingPrevious && <p className="text-sm text-amber-700 dark:text-amber-300">Showing results from the previous successful check.</p>}
       {outputRun?.verification_summary && outputRun.verification_summary.items_dropped > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{outputRun.verification_summary.items_dropped} assessments could not be verified and were omitted.</p>}
@@ -75,10 +75,10 @@ export function AssignmentTracker() {
           <p className="mt-3 whitespace-pre-wrap text-sm">{String(item.payload.detail ?? "")}</p>
           <SourceRefs refs={item.payload.source_refs as SourceRef[]} />
           <h3 className="mt-4 text-sm font-semibold">Tool-call trace for these results</h3>
-          {outputTrace.length ? <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">{outputTrace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol> : <p className="mt-2 text-xs text-slate-500">No tool calls recorded for this check.</p>}
+          {outputTrace.length ? <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">{outputTrace.map((call) => <li key={call.id}>Step {call.step}: {call.name} - {call.status}. {call.result_preview}</li>)}</ol> : <p className="mt-2 text-xs text-slate-500">No tool calls recorded for this check.</p>}
         </details>
       ))}
-      {(items.length === 0 || showingPrevious) && trace.length > 0 && <details className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"><summary className="cursor-pointer font-semibold">Latest tool-call trace</summary><ol className="mt-2 space-y-1 text-xs">{trace.map((call) => <li key={call.id}>Step {call.step}: {call.name} ? {call.status}. {call.result_preview}</li>)}</ol></details>}
+      {(items.length === 0 || showingPrevious) && trace.length > 0 && <details className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"><summary className="cursor-pointer font-semibold">Latest tool-call trace</summary><ol className="mt-2 space-y-1 text-xs">{trace.map((call) => <li key={call.id}>Step {call.step}: {call.name} - {call.status}. {call.result_preview}</li>)}</ol></details>}
     </div>
   );
 }
