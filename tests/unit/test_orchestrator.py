@@ -215,3 +215,22 @@ def test_malformed_agent_output_fails_the_run_loudly(
     run = orchestrator.execute_run(db, llm, run.id)
     assert run.status == "failed"
     assert db.get(AgentRun, run.id).error
+
+
+def test_editing_item_metadata_invalidates_the_cache(
+    db, registry, schedule_resource, enqueued
+):
+    item = schedule_resource.items[0]
+    llm = FakeLlm(_deadline_responses(item.id, SCHEDULE_TEXT[:50]))
+
+    first = orchestrator.request_run(db, "deadline_agent", trigger="resource_change")
+    orchestrator.execute_run(db, llm, first.id)
+    assert orchestrator.is_stale(db, "deadline_agent") is False
+
+    # agents see item.meta, and the user can edit it (e.g. the lecture number)
+    item.meta = {"lecture_number": 12}
+    db.commit()
+
+    assert orchestrator.is_stale(db, "deadline_agent") is True
+    again = orchestrator.request_run(db, "deadline_agent", trigger="resource_change")
+    assert again.from_cache is False

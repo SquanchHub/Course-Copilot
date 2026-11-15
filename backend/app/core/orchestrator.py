@@ -88,13 +88,15 @@ def compute_fingerprint(
 
     Two runs with equal fingerprints saw identical inputs, so a `cacheable`
     agent may serve the earlier verified result. Membership changes (a
-    resource added, removed, or re-tagged) and content changes both alter
-    the fingerprint; so does a different on_demand request payload.
+    resource added, removed, or re-tagged), content changes, and edits to
+    an item's metadata (agents see `meta`, and the user can edit it — e.g.
+    the lecture number a quiz scope resolves against) all alter the
+    fingerprint; so does a different on_demand request payload.
     """
     state = {
         "agent_id": manifest.agent_id,
         "items": sorted(
-            (item.id, item.content_hash)
+            (item.id, item.content_hash, json.dumps(item.meta or {}, sort_keys=True))
             for items in resolved.values()
             for item in items
         ),

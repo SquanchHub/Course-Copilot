@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import agents, costs, dashboard, health, resources
+from app.routers import agents, costs, dashboard, health, quiz, resources
 
 logger = logging.getLogger(__name__)
 
@@ -55,3 +55,4 @@ app.include_router(resources.router)
 app.include_router(agents.router)
 app.include_router(dashboard.router)
 app.include_router(costs.router)
+app.include_router(quiz.router)
