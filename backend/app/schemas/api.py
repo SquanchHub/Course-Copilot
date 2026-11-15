@@ -1,6 +1,7 @@
 """Pydantic schemas for the HTTP API."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -213,3 +214,48 @@ class QuizAttemptSummary(BaseModel):
     score: int | None
     total: int
     created_at: datetime
+
+
+# ── Flashcards (T8) ──────────────────────────────────────────────────────────
+
+
+class FlashcardRequest(BaseModel):
+    # null: every lecture's material.
+    lecture_number: int | None = None
+    max_cards: int = Field(default=12, ge=1, le=25)
+    # A fresh deck even if this lecture's material has not changed.
+    force: bool = False
+
+
+class FlashcardOut(BaseModel):
+    # The output item to grade against; null for a due card whose deck has
+    # since been regenerated without it.
+    output_item_id: int | None
+    card_key: str
+    front: str
+    back: str
+    topic: str | None
+    lecture_number: int | None
+    source_refs: list[dict]
+    # Review state; box/due_at are null for a card never reviewed.
+    box: int | None
+    review_count: int
+    last_grade: str | None
+    due_at: datetime | None
+    is_due: bool
+
+
+class FlashcardDeckOut(BaseModel):
+    run: AgentRunOut
+    # The run holding the cards (differs from run.id on a cache hit).
+    output_run_id: int | None
+    lecture_number: int | None
+    requested_count: int
+    verified_count: int
+    dropped_count: int
+    cards: list[FlashcardOut]
+
+
+class FlashcardReviewCreate(BaseModel):
+    output_item_id: int
+    grade: Literal["again", "hard", "good", "easy"]

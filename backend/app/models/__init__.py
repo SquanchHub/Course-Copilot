@@ -1,5 +1,6 @@
 from app.models.agent_run import AgentRun, OutputItem
 from app.models.credential import Credential
+from app.models.flashcard import FlashcardReview
 from app.models.llm_call import LlmCall
 from app.models.quiz import QuizAttempt, QuizAttemptQuestion
 from app.models.resource import Resource, ResourceItem, ResourceItemTag
@@ -9,6 +10,7 @@ __all__ = [
     "AgentRun",
     "OutputItem",
     "Credential",
+    "FlashcardReview",
     "LlmCall",
     "QuizAttempt",
     "QuizAttemptQuestion",
