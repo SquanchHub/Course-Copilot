@@ -148,15 +148,11 @@ def test_run_lifecycle_verifies_and_serves_progress_and_trace(
             }
         ],
     )
-    # T3 upstream resolution is a separate team milestone; exercise the
-    # integration contract with a verified deadline supplied by that harness.
-    monkeypatch.setattr(
-        orchestrator,
-        "resolve_upstream_outputs",
-        lambda db, manifest: (
-            {"deadline_agent": [{"title": "Project", "date": "2026-11-17"}]},
-            {"deadline_agent": 1},
-        ),
+    schedule = make_resource(
+        db,
+        kind="url",
+        locator="https://example.edu/schedule",
+        items=[{"content": "Project due November 17.", "tags": ["schedule"]}],
     )
     answer = json.dumps(
         {
@@ -171,7 +167,24 @@ def test_run_lifecycle_verifies_and_serves_progress_and_trace(
         }
     )
     llm = FakeLlm(
-        {"_JudgeResponse": {"supported": True, "reason": "supported"}},
+        {
+            "_JudgeResponse": {"supported": True, "reason": "supported"},
+            "_Deadlines": {
+                "deadlines": [
+                    {
+                        "date": "2026-11-17",
+                        "title": "Project due",
+                        "description": "Project due November 17.",
+                        "source_refs": [
+                            {
+                                "resource_item_id": schedule.items[0].id,
+                                "excerpt": "Project due November 17.",
+                            }
+                        ],
+                    }
+                ]
+            },
+        },
         tool_turns=[
             turn([FunctionCall("read_file", {"path": "README.md"})]),
             turn(text=answer),
@@ -179,7 +192,13 @@ def test_run_lifecycle_verifies_and_serves_progress_and_trace(
     )
     run = orchestrator.request_run(db, agent.MANIFEST.agent_id, "on_demand", force=True)
     orchestrator.execute_run(db, llm, run.id)
-    assert run.status == "succeeded"
+    assert run.status == "succeeded", run.error
+    assert (
+        db.query(AgentRun)
+        .filter_by(agent_id="deadline_agent", status="succeeded")
+        .count()
+        == 1
+    )
     app.dependency_overrides[get_db] = lambda: db
     try:
         with TestClient(app) as client:
@@ -188,6 +207,10 @@ def test_run_lifecycle_verifies_and_serves_progress_and_trace(
         assert (
             result["items"][0]["payload"]["source_refs"][0]["resource_item_id"]
             == resource.items[0].id
+        )
+        assert (
+            result["items"][0]["payload"]["source_refs"][1]["resource_item_id"]
+            == schedule.items[0].id
         )
         assert trace[0]["name"] == "read_file" and trace[0]["status"] == "ok"
     finally:

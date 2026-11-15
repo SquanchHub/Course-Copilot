@@ -209,9 +209,8 @@ Expand a card to inspect its supporting sources and the run's tool-call trace.
 Private repositories use the saved GitLab token. Tool trace argument values
 are redacted; cited evidence is available through the source links.
 
-The tracker declares the Deadline agent as an upstream dependency. Until the
-team's T3 upstream-resolution work is merged, a tracker run will report the
-existing upstream-resolution error; this page does not bypass that dependency.
+The tracker uses the Deadline agent as an upstream dependency. When deadline
+output is missing or stale, the harness refreshes it before checking progress.
 
 ## Development
 

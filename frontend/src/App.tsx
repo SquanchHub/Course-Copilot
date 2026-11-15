@@ -2,6 +2,8 @@ import { Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { Dashboard } from "./pages/Dashboard";
+import { Flashcards } from "./pages/Flashcards";
+import { Quiz } from "./pages/Quiz";
 import { Resources } from "./pages/Resources";
 import { AssignmentTracker } from "./pages/AssignmentTracker";
 
@@ -53,6 +55,12 @@ export default function App() {
           <NavLink to="/assignments" className={navClass}>
             Assignment Tracker
           </NavLink>
+          <NavLink to="/quiz" className={navClass}>
+            Quiz
+          </NavLink>
+          <NavLink to="/flashcards" className={navClass}>
+            Flashcards
+          </NavLink>
           <span className="ml-auto">
             <ThemeToggle />
           </span>
@@ -63,6 +71,8 @@ export default function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/resources" element={<Resources />} />
           <Route path="/assignments" element={<AssignmentTracker />} />
+          <Route path="/quiz" element={<Quiz />} />
+          <Route path="/flashcards" element={<Flashcards />} />
         </Routes>
       </main>
     </div>

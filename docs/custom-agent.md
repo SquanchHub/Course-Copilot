@@ -51,6 +51,29 @@ MANIFEST = AgentManifest(
   Review state lives in a new `flashcard_reviews` table (Alembic migration
   003) with a small `/api/flashcards` router. Neither touches `app/core/`.
 
+## API and review state (as built)
+
+`backend/app/routers/flashcards.py`:
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /api/flashcards/runs` | `{lecture_number, max_cards (1-25), force}`; queues an on-demand run (202). |
+| `GET /api/flashcards/runs/{id}` | The first `max_cards` verified cards with their review state, plus `requested_count`, `verified_count` and `dropped_count`. A cache hit resolves to the reused run. |
+| `POST /api/flashcards/reviews` | `{output_item_id, grade}` with grade `again`/`hard`/`good`/`easy`. Only verified flashcard items can be graded. |
+| `GET /api/flashcards/due?lecture_number=` | Reviewed cards whose due time has come, oldest first. |
+| `GET /api/flashcards/lectures` | Lecture numbers on the agent's material, from current metadata (for the lecture picker). |
+
+Scheduling (`backend/app/flashcard_schedule.py`), five Leitner boxes with
+intervals of 1, 2, 4, 8 and 16 days:
+
+- **Again:** back to box 1, due now.
+- **Hard:** same box, due tomorrow.
+- **Good:** up one box.
+- **Easy:** up two boxes.
+
+A card's state is keyed by a SHA-256 of its normalized front and back.
+Cards never reviewed have no row and count as due.
+
 ## Why the output is groundable
 
 A flashcard makes a positive claim that a passage either states or does not:
