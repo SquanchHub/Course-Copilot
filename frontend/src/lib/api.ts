@@ -154,6 +154,34 @@ export interface QuizAttemptSummary {
   created_at: string;
 }
 
+export type FlashcardGrade = "again" | "hard" | "good" | "easy";
+
+export interface Flashcard {
+  // null for a due card whose deck was regenerated without it (not gradeable)
+  output_item_id: number | null;
+  card_key: string;
+  front: string;
+  back: string;
+  topic: string | null;
+  lecture_number: number | null;
+  source_refs: SourceRef[];
+  box: number | null;
+  review_count: number;
+  last_grade: FlashcardGrade | null;
+  due_at: string | null;
+  is_due: boolean;
+}
+
+export interface FlashcardDeck {
+  run: AgentRun;
+  output_run_id: number | null;
+  lecture_number: number | null;
+  requested_count: number;
+  verified_count: number;
+  dropped_count: number;
+  cards: Flashcard[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -228,4 +256,22 @@ export const api = {
     }),
   quizAttempts: () => request<QuizAttemptSummary[]>("/api/quiz/attempts"),
   quizAttempt: (id: number) => request<QuizAttempt>(`/api/quiz/attempts/${id}`),
+  flashcardLectures: () => request<number[]>("/api/flashcards/lectures"),
+  startDeck: (lectureNumber: number | null, maxCards: number, force = false) =>
+    request<AgentRun>("/api/flashcards/runs", {
+      method: "POST",
+      body: JSON.stringify({ lecture_number: lectureNumber, max_cards: maxCards, force }),
+    }),
+  deck: (runId: number) => request<FlashcardDeck>(`/api/flashcards/runs/${runId}`),
+  gradeCard: (outputItemId: number, grade: FlashcardGrade) =>
+    request<Flashcard>("/api/flashcards/reviews", {
+      method: "POST",
+      body: JSON.stringify({ output_item_id: outputItemId, grade }),
+    }),
+  dueCards: (lectureNumber: number | null) =>
+    request<Flashcard[]>(
+      lectureNumber === null
+        ? "/api/flashcards/due"
+        : `/api/flashcards/due?lecture_number=${lectureNumber}`,
+    ),
 };
