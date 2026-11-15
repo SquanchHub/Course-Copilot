@@ -166,7 +166,11 @@ def test_retagging_invalidates_the_cache(db, registry, schedule_resource, enqueu
     assert second.from_cache is False
 
 
-def test_upstream_resolution_is_explicit_student_work(db):
+def test_upstream_resolution_runs_a_missing_shipped_upstream_first(
+    db, registry, schedule_resource, enqueued
+):
+    item = schedule_resource.items[0]
+    llm = FakeLlm(_deadline_responses(item.id, SCHEDULE_TEXT[:50]))
     manifest = AgentManifest(
         agent_id="needs_upstream",
         display_name="Downstream",
@@ -178,8 +182,12 @@ def test_upstream_resolution_is_explicit_student_work(db):
         cacheable=False,
         dashboard_widget=False,
     )
-    with pytest.raises(NotImplementedError, match="student work"):
-        orchestrator.resolve_upstream_outputs(db, manifest)
+    outputs, run_ids = orchestrator.resolve_upstream_outputs(db, manifest, llm)
+
+    deadline_run = orchestrator.latest_output_run(db, "deadline_agent")
+    assert deadline_run.trigger == "upstream_update"
+    assert run_ids == {"deadline_agent": deadline_run.id}
+    assert [d["title"] for d in outputs["deadline_agent"]] == ["P4 due"]
 
 
 def test_malformed_agent_output_fails_the_run_loudly(
