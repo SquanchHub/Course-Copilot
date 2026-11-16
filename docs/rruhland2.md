@@ -4,13 +4,13 @@
 
 The repo is basically a React frontend working with a FastAPI backend. Notes, schedules, and GitLab repos are ingested into resource items with tags. Agents declare their required tags and upstream agents in a manifest. The harness resolves those inputs, runs the agent, checks its output, and stores the results. Redis handles queued jobs. My work focused on T4 and T5: credentials, content boundaries, the tool loop, and Repo Progress / Assignment Tracker.
 
-For one real Repo Progress check, I used our private project repository and a small test schedule. The harness ran the Deadline agent first, then resolved the `project-code` resource. Repo Progress refreshed the clone, used two tool calls to inspect it, and returned an assessment with tool results and a deadline citation as evidence. The verifier accepted it. This used real Vertex AI and temporary test data; it didn't test the browser page. In the app, Assignment Tracker requests a run, polls for the result, and displays verified assessments and the tool trace.
+For one real Repo Progress check, I used our private project repository and a small test schedule. The harness ran the Deadline agent first, then resolved the `project-code` resource. Repo Progress refreshed the clone, used two tool calls to inspect it, and returned an assessment with tool results and a deadline citation as evidence. The verifier accepted it. This used Vertex AI and temporary test data; it didn't test the browser page. In the app, Assignment Tracker requests a run, polls for the result, and displays verified assessments and the tool trace.
 
 ## Grounding and Verification
 
 Repo Progress requires the model to name successful tool-call steps, then attaches those actual results and Deadline citations as evidence. The generic verifier checks the citations and asks an LLM judge if they support the claim. It retries a rejected judgment once, then drops the item and reports the drop. The retry helps with an inconsistent judgment, but it doesn't guarantee a correct one.
 
-One example Vincent documented was a real quiz question asking which sorting algorithm was the *primary* topic of lecture 5. The quoted notes explained merge sort but didn't establish that it was the primary topic. The verifier rejected it twice, and Vincent found the reason in the run summary and item note ([his account](vzhou2.md#grounding-and-verification)). The quote was real, but the claim went further than the quote. The generic verifier also flags a non-verbatim excerpt for the judge instead of automatically rejecting it, so a citation alone isn't a guarantee of grounding.
+One example Vincent documented was a real quiz question asking which sorting algorithm was the *primary* topic of lecture 5. The quoted notes explained merge sort but didn't establish that it was the primary topic. The verifier rejected it twice, and Vincent found the reason in the run summary and item note ([his account](vzhou2.md#grounding-and-verification)). The quote was real, but the claim went further than the quote.
 
 ## AI Tools Used
 
