@@ -51,6 +51,21 @@ export interface AgentRun {
   finished_at: string | null;
 }
 
+export interface AgentInfo {
+  manifest: Manifest;
+  latest_run: AgentRun | null;
+  stale: boolean;
+}
+
+export interface ToolCall {
+  id: number;
+  step: number;
+  name: string;
+  args: Record<string, unknown>;
+  status: string;
+  result_preview: string;
+}
+
 export interface DashboardCard {
   manifest: Manifest;
   run: AgentRun | null;
@@ -240,6 +255,9 @@ export const api = {
     }),
   resourceItem: (id: number) => request<ResourceItemFull>(`/api/resource-items/${id}`),
   dashboard: () => request<DashboardCard[]>("/api/dashboard"),
+  agents: () => request<AgentInfo[]>("/api/agents"),
+  agentOutput: (agentId: string) => request<{run: AgentRun | null; items: OutputItem[]}>(`/api/agents/${agentId}/output`),
+  toolCalls: (runId: number) => request<ToolCall[]>(`/api/runs/${runId}/tool-calls`),
   triggerRun: (agentId: string, payload?: Record<string, unknown>, force = false) =>
     request<AgentRun>(`/api/agents/${agentId}/runs`, {
       method: "POST",

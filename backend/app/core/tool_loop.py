@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from app.core.manifest import AgentContext
 from app.core.tools import ToolRefused, ToolSpec
 from app.core.untrusted import UNTRUSTED_NOTICE, wrap_untrusted
+from sqlalchemy import func, select
+
 from app.models import ToolCall
 
 DEFAULT_MAX_STEPS = 8
@@ -91,6 +93,14 @@ def run_tool_loop(
         }
     ]
     records: list[ToolCallRecord] = []
+    previous_step = (
+        ctx.llm.db.scalar(
+            select(func.max(ToolCall.step)).where(
+                ToolCall.agent_run_id == ctx.llm.agent_run_id
+            )
+        )
+        or 0
+    )
 
     while len(records) < max_steps:
         turn = ctx.llm.generate_with_tools(messages, declarations)
@@ -122,7 +132,7 @@ def run_tool_loop(
                     status = "error"
                     error = str(exc)
             record = ToolCallRecord(
-                step=len(records) + 1,
+                step=previous_step + len(records) + 1,
                 name=call.name,
                 args=call.args,
                 status=status,
@@ -135,6 +145,7 @@ def run_tool_loop(
             payload = result if status == "ok" else {"error": error}
             response = {
                 "status": status,
+                "step": record.step,
                 "data": wrap_untrusted(
                     json.dumps(payload, ensure_ascii=False), source=call.name
                 ),

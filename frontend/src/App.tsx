@@ -5,6 +5,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Flashcards } from "./pages/Flashcards";
 import { Quiz } from "./pages/Quiz";
 import { Resources } from "./pages/Resources";
+import { AssignmentTracker } from "./pages/AssignmentTracker";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `rounded-md px-3 py-1.5 text-sm ${
@@ -51,14 +52,15 @@ export default function App() {
           <NavLink to="/resources" className={navClass}>
             Resources
           </NavLink>
+          <NavLink to="/assignments" className={navClass}>
+            Assignment Tracker
+          </NavLink>
           <NavLink to="/quiz" className={navClass}>
             Quiz
           </NavLink>
           <NavLink to="/flashcards" className={navClass}>
             Flashcards
           </NavLink>
-          {/* Student-built pages (Quiz, Assignment Tracker, your own
-              agent's surface) register their routes here. */}
           <span className="ml-auto">
             <ThemeToggle />
           </span>
@@ -68,6 +70,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/resources" element={<Resources />} />
+          <Route path="/assignments" element={<AssignmentTracker />} />
           <Route path="/quiz" element={<Quiz />} />
           <Route path="/flashcards" element={<Flashcards />} />
         </Routes>

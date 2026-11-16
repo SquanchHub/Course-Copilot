@@ -186,3 +186,35 @@ def test_tool_call_trace_endpoint(db, enqueued, registry):
             assert client.get("/api/runs/999999/tool-calls").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_gemini_tool_call_preserves_thought_signature(monkeypatch):
+    from types import SimpleNamespace
+    from google.genai import types
+    from app.core.llm import LlmClient, _to_sdk_contents
+
+    part = types.Part(
+        function_call=types.FunctionCall(name="read_file", args={"path": "README.md"}),
+        thought_signature=b"opaque-signature",
+    )
+    response = SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=1, candidates_token_count=1, thoughts_token_count=0
+        ),
+    )
+    client = LlmClient()
+    monkeypatch.setattr(
+        client,
+        "_get_client",
+        lambda: SimpleNamespace(
+            models=SimpleNamespace(generate_content=lambda **kwargs: response)
+        ),
+    )
+    turn = client._call_api_tools("model", [{"role": "user", "text": "inspect"}], [])
+    assert turn.function_calls[0].thought_signature == b"opaque-signature"
+    contents = _to_sdk_contents(
+        [{"role": "model", "function_calls": turn.function_calls}]
+    )
+    assert contents[0].parts[0].thought_signature == b"opaque-signature"
+    assert contents[0].parts[0].function_call.args == {"path": "README.md"}

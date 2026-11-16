@@ -42,6 +42,8 @@ class FunctionCall:
 
     name: str
     args: dict
+    # Gemini thought signatures must be returned unchanged with the call.
+    thought_signature: bytes | None = None
 
 
 @dataclass
@@ -80,7 +82,10 @@ def _to_sdk_contents(messages: list[Message]) -> list:
         elif role == "model":
             parts = [types.Part(text=message["text"])] if message.get("text") else []
             parts += [
-                types.Part(function_call=types.FunctionCall(name=c.name, args=c.args))
+                types.Part(
+                    function_call=types.FunctionCall(name=c.name, args=c.args),
+                    thought_signature=c.thought_signature,
+                )
                 for c in message.get("function_calls", [])
             ]
             contents.append(types.Content(role="model", parts=parts))
@@ -220,7 +225,9 @@ class LlmClient:
             text="".join(p.text for p in parts if p.text),
             function_calls=[
                 FunctionCall(
-                    name=p.function_call.name, args=dict(p.function_call.args or {})
+                    name=p.function_call.name,
+                    args=dict(p.function_call.args or {}),
+                    thought_signature=p.thought_signature,
                 )
                 for p in parts
                 if p.function_call

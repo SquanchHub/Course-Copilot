@@ -126,6 +126,22 @@ def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Pat
     return dest
 
 
+def refresh_resource_repo(bound_llm, resource_id: int) -> Path:
+    """Refresh an ingested repo using its configured credential reference.
+
+    The harness supplies the bound session; agents do not query storage or
+    handle credential material themselves.
+    """
+    from app.models import Resource
+
+    resource = bound_llm.db.get(Resource, resource_id)
+    if resource is None or resource.kind != "repo":
+        raise ValueError(
+            "Project repository is no longer available. Re-ingest it on the Resources page."
+        )
+    return clone_or_pull(bound_llm.db, resource.locator, resource.credential_ref)
+
+
 def _slug(repo_url: str) -> str:
     path = urlparse(repo_url).path.strip("/").replace("/", "__").removesuffix(".git")
     digest = hashlib.sha256(repo_url.encode("utf-8")).hexdigest()[:16]
