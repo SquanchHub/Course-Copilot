@@ -71,7 +71,9 @@ class Settings(BaseSettings):
     llm_model_verification: str = ""
 
     credential_key_path: str = "/data/credentials/fernet.key"
-    gitlab_allowed_hosts: str = "git.doit.wisc.edu,gitlab.com"
+    # Optional comma-separated host allowlist for authenticated repo fetches.
+    # Empty (default) = any HTTPS host; set it to pin the token to known hosts.
+    gitlab_allowed_hosts: str = ""
     repo_clone_dir: str = "/data/repos"
     # Where files picked in the browser land (a shared backend/worker volume).
     upload_dir: str = "/data/uploads"

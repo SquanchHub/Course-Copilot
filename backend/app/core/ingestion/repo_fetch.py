@@ -57,6 +57,43 @@ def local_clone_path(repo_url: str) -> Path:
     return Path(get_settings().repo_clone_dir) / _slug(repo_url)
 
 
+def _check_private_repo_url(repo_url: str) -> None:
+    """Refuse a URL the token must not be sent to.
+
+    Always: HTTPS (never a plaintext header), no user/password embedded in
+    the URL (git would save it in .git/config), and the default port. The
+    host allowlist is opt-in via GITLAB_ALLOWED_HOSTS; empty allows any host.
+    Redirects are disabled separately in _git_env so the header can't follow
+    one off-host.
+    """
+    parsed = urlparse(repo_url)
+    try:
+        valid_port = parsed.port in (None, 443)
+    except ValueError:
+        valid_port = False
+    if (
+        parsed.scheme.lower() != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or not valid_port
+    ):
+        raise ValueError(
+            "Private repository URL must use HTTPS on the default port, "
+            "without credentials in the URL."
+        )
+    allowed = {
+        host.strip().lower()
+        for host in get_settings().gitlab_allowed_hosts.split(",")
+        if host.strip()
+    }
+    if allowed and parsed.hostname.lower() not in allowed:
+        raise ValueError(
+            f"Private repository host {parsed.hostname!r} is not an allowed GitLab "
+            "host (GITLAB_ALLOWED_HOSTS)."
+        )
+
+
 def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Path:
     """Clone the repo (or pull if already cloned); returns the local path.
 
@@ -65,26 +102,7 @@ def clone_or_pull(db: Session, repo_url: str, credential_ref: str | None) -> Pat
     actionable error before git is run.
     """
     if credential_ref:
-        parsed = urlparse(repo_url)
-        allowed = {
-            host.strip().lower()
-            for host in get_settings().gitlab_allowed_hosts.split(",")
-        }
-        try:
-            valid_port = parsed.port in (None, 443)
-        except ValueError:
-            valid_port = False
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.hostname.lower() not in allowed
-            or parsed.username is not None
-            or parsed.password is not None
-            or not valid_port
-        ):
-            raise ValueError(
-                "Private repository URL must use HTTPS and an allowed GitLab host without credentials in the URL."
-            )
+        _check_private_repo_url(repo_url)
     token = SecretStore(db).get(credential_ref) if credential_ref else None
     dest = local_clone_path(repo_url)
     if (dest / ".git").exists():

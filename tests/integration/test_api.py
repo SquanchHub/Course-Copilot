@@ -281,3 +281,36 @@ def test_cost_summary_empty_state(client):
     body = client.get("/api/costs/summary").json()
     assert body["total_cost_usd"] == 0.0
     assert body["runs_requested"] >= 0
+
+
+def test_cyclic_agent_run_is_rejected_with_409_not_500(client, registry, enqueued):
+    """R5: a dependency cycle is a clear client-facing rejection over HTTP,
+    never a 500 — and the rest of the API keeps working."""
+    from tests.unit.test_upstream import install
+
+    ran: list = []
+    install(registry, ran, "cycle_a", ["cycle_b"])
+    install(registry, ran, "cycle_b", ["cycle_a"])
+    enqueued.clear()
+
+    response = client.post("/api/agents/cycle_a/runs", json={"payload": None})
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "cycle" in detail
+    assert "cycle_a -> cycle_b -> cycle_a" in detail
+    assert enqueued == []
+    assert ran == []
+
+    forced = client.post("/api/agents/cycle_b/runs", json={"force": True})
+    assert forced.status_code == 409
+
+    listing = client.get("/api/agents")
+    assert listing.status_code == 200
+    stale = {a["manifest"]["agent_id"]: a["stale"] for a in listing.json()}
+    assert stale["cycle_a"] is True and stale["cycle_b"] is True
+    assert client.get("/api/dashboard").status_code == 200
+    assert client.get("/api/health").status_code == 200
+
+    ok = client.post("/api/agents/deadline_agent/runs", json={"payload": None})
+    assert ok.status_code == 202

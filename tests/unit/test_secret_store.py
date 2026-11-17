@@ -110,7 +110,6 @@ def test_private_clone_never_puts_the_token_in_the_url_or_argv(
 
     monkeypatch.setattr(repo_fetch.subprocess, "run", fake_run)
     monkeypatch.setattr(repo_fetch, "SecretStore", StubStore)
-    monkeypatch.setenv("GITLAB_ALLOWED_HOSTS", "git.example.edu")
     monkeypatch.setenv("REPO_CLONE_DIR", str(tmp_path))
     from app.config import get_settings
 
@@ -132,16 +131,29 @@ def test_private_clone_never_puts_the_token_in_the_url_or_argv(
     "url",
     [
         "http://git.doit.wisc.edu/team/repo.git",
-        "https://evil.example/team/repo.git",
         "https://user@git.doit.wisc.edu/team/repo.git",
+        "https://oauth2:secret@git.doit.wisc.edu/team/repo.git",
         "https://git.doit.wisc.edu:8443/team/repo.git",
     ],
 )
 def test_private_repo_rejects_unsafe_destinations(db, url):
     from app.core.ingestion.repo_fetch import clone_or_pull
 
-    with pytest.raises(ValueError, match="HTTPS and an allowed GitLab host"):
+    with pytest.raises(ValueError, match="HTTPS"):
         clone_or_pull(db, url, "gitlab-pat")
+
+
+def test_optional_host_allowlist_is_enforced_when_set(db, monkeypatch):
+    from app.config import get_settings
+    from app.core.ingestion.repo_fetch import clone_or_pull
+
+    monkeypatch.setenv("GITLAB_ALLOWED_HOSTS", "git.doit.wisc.edu, gitlab.com")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="allowed GitLab host"):
+            clone_or_pull(db, "https://evil.example/team/repo.git", "gitlab-pat")
+    finally:
+        get_settings.cache_clear()
 
 
 def test_same_path_on_different_hosts_uses_different_clones():
