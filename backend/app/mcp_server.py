@@ -33,7 +33,11 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.orchestrator import latest_output_run, request_run
+from app.core.orchestrator import (
+    DependencyCycleError,
+    latest_output_run,
+    request_run,
+)
 from app.core.registry import get_registry
 from app.models import ResourceItem
 
@@ -241,9 +245,12 @@ def request_quiz(text: str) -> QuizRun:
             "can be started."
         ) from None
     with _session() as db:
-        run = request_run(
-            db, QUIZ_AGENT_ID, trigger="on_demand", request={"text": text}
-        )
+        try:
+            run = request_run(
+                db, QUIZ_AGENT_ID, trigger="on_demand", request={"text": text}
+            )
+        except DependencyCycleError as exc:
+            raise ToolError(f"The quiz cannot run: {exc}") from None
         logger.info("request_quiz queued run %s (status %s)", run.id, run.status)
         return QuizRun(run_id=run.id, status=run.status, from_cache=run.from_cache)
 

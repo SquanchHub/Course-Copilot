@@ -2,10 +2,12 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import get_settings
+from app.core.orchestrator import DependencyCycleError
 from app.routers import (
     agents,
     costs,
@@ -57,6 +59,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(DependencyCycleError)
+async def dependency_cycle_rejected(
+    request: Request, exc: DependencyCycleError
+) -> JSONResponse:
+    """A dependency cycle is a misconfiguration the caller must fix, not a
+    server crash: reject it as 409 Conflict with the message naming the
+    cycle (e.g. "a -> b -> a"). Covers every route that requests a run."""
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
 
 app.include_router(health.router)
 app.include_router(resources.router)
